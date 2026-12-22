@@ -1,6 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
-import type { ModelPricing, UsageTurn } from "@/lib/usage/types";
+import type { AdvisorUsage, ModelPricing, UsageTurn } from "@/lib/usage/types";
 import type { PricingRule } from "@/lib/types";
 import { matchPricingRule, applyPricingOverlay } from "@/lib/usage/pricingRules";
 import { resolveStateDir } from "@/lib/serverRoot";
@@ -10,7 +10,10 @@ import { resolveStateDir } from "@/lib/serverRoot";
 // Rates are per token = ($ per MTok) / 1e6, transcribed from
 // https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-08-04).
 // Every Claude family charges cache writes at 1.25x base for the 5-minute TTL
-// and 2x base for the 1-hour TTL, and cache reads at 0.1x base.
+// and 2x base for the 1-hour TTL. Cache reads are 0.1x base for most models, but
+// the newer ones are cheaper: 0.025x for Fable 5.1/5.2 and 0.05x for Opus and
+// Sonnet 5.5/5.6 (checked 2026-12-22). Do not derive a new entry's cache-read
+// rate from the old 0.1x rule.
 //
 // This table is the OFFLINE path only — `loadPricing()` prefers LiteLLM and
 // falls back here when the network and the disk cache are both unavailable. It
@@ -18,10 +21,9 @@ import { resolveStateDir } from "@/lib/serverRoot";
 // `loadPricing()` resolves, and a stale table silently misprices every model
 // rather than failing loudly.
 //
-// Deliberately using Claude Sonnet 5's STANDARD $3/$15 rather than the
-// introductory $2/$10 that runs through 2026-08-31. The intro rate would be
-// more accurate for a few more weeks and then wrong forever; LiteLLM tracks the
-// live rate on the online path, so the durable number belongs here.
+// Claude Sonnet 5 is $2/$10. That launched as an introductory rate and this
+// table used to carry $3/$15 as the durable number, but $2/$10 became the
+// standard list price (Claude Code 2.1.243 changelog; LiteLLM agrees).
 //
 // ── The >200k tier: absent ON PURPOSE from every entry but `claude-sonnet-4` ──
 //
@@ -44,8 +46,27 @@ import { resolveStateDir } from "@/lib/serverRoot";
 // Its proposed remedy (add tiers to every model with a 1M window) would have
 // turned a safe under-report into an over-report on the models actually in use.
 // A 1M context window does not imply a long-context surcharge.
+//
+// Haiku 5.5 is the one current model with a long-prompt tier, and its boundary
+// is 100k rather than 200k — see `longContextBoundary` on `ModelPricing`.
 const FALLBACK_PRICING: Record<string, ModelPricing> = {
-  // Fable / Mythos tier — $10 / $50
+  // Fable 5.2 — $8 / $40
+  "claude-fable-5-2": {
+    inputCostPerToken: 0.000008,
+    outputCostPerToken: 0.00004,
+    cacheWriteCostPerToken: 0.00001,
+    cacheWrite1hCostPerToken: 0.000016,
+    cacheReadCostPerToken: 0.0000002,
+  },
+  // Fable 5.1 — $10 / $50, with a cheaper cache read than Fable 5
+  "claude-fable-5-1": {
+    inputCostPerToken: 0.00001,
+    outputCostPerToken: 0.00005,
+    cacheWriteCostPerToken: 0.0000125,
+    cacheWrite1hCostPerToken: 0.00002,
+    cacheReadCostPerToken: 0.00000025,
+  },
+  // Fable 5 / Mythos — $10 / $50
   "claude-fable-5": {
     inputCostPerToken: 0.00001,
     outputCostPerToken: 0.00005,
@@ -53,7 +74,15 @@ const FALLBACK_PRICING: Record<string, ModelPricing> = {
     cacheWrite1hCostPerToken: 0.00002,
     cacheReadCostPerToken: 0.000001,
   },
-  // Opus 4.5 and later — $5 / $25
+  // Opus 5.5 and 5.6 — $4 / $20
+  "claude-opus-5-5": {
+    inputCostPerToken: 0.000004,
+    outputCostPerToken: 0.00002,
+    cacheWriteCostPerToken: 0.000005,
+    cacheWrite1hCostPerToken: 0.000008,
+    cacheReadCostPerToken: 0.0000002,
+  },
+  // Opus 4.5 through 5 — $5 / $25
   "claude-opus-5": {
     inputCostPerToken: 0.000005,
     outputCostPerToken: 0.000025,
@@ -71,10 +100,26 @@ const FALLBACK_PRICING: Record<string, ModelPricing> = {
     cacheWrite1hCostPerToken: 0.00003,
     cacheReadCostPerToken: 0.0000015,
   },
-  // Sonnet 4.6 and 5 — $3 / $15, flat across the full 1M window. Split from the
+  // Sonnet 5.5 and 5.6 — $2 / $10, cache read at half of Sonnet 5's
+  "claude-sonnet-5-5": {
+    inputCostPerToken: 0.000002,
+    outputCostPerToken: 0.00001,
+    cacheWriteCostPerToken: 0.0000025,
+    cacheWrite1hCostPerToken: 0.000004,
+    cacheReadCostPerToken: 0.0000001,
+  },
+  // Sonnet 5 — $2 / $10
+  "claude-sonnet-5": {
+    inputCostPerToken: 0.000002,
+    outputCostPerToken: 0.00001,
+    cacheWriteCostPerToken: 0.0000025,
+    cacheWrite1hCostPerToken: 0.000004,
+    cacheReadCostPerToken: 0.0000002,
+  },
+  // Sonnet 4.6 — $3 / $15, flat across the full 1M window. Split from the
   // `claude-sonnet-4` entry below, which carries identical base rates: the two
   // differ ONLY in whether the long-context tier exists. See the tier note above.
-  "claude-sonnet-5": {
+  "claude-sonnet-4-6": {
     inputCostPerToken: 0.000003,
     outputCostPerToken: 0.000015,
     cacheWriteCostPerToken: 0.00000375,
@@ -101,6 +146,21 @@ const FALLBACK_PRICING: Record<string, ModelPricing> = {
     cacheReadCostPerTokenAbove200k: 0.0000006,
     cacheWriteCostPerTokenAbove200k: 0.0000075,
     cacheWrite1hCostPerTokenAbove200k: 0.000012,
+  },
+  // Haiku 5.5 — $0.10 / $0.50 for prompts up to 100k tokens, and 5x that for the
+  // whole request above it.
+  "claude-haiku-5-5": {
+    inputCostPerToken: 0.0000001,
+    outputCostPerToken: 0.0000005,
+    cacheWriteCostPerToken: 0.000000125,
+    cacheWrite1hCostPerToken: 0.0000002,
+    cacheReadCostPerToken: 0.00000001,
+    longContextBoundary: 100_000,
+    inputCostPerTokenAbove200k: 0.0000005,
+    outputCostPerTokenAbove200k: 0.0000025,
+    cacheReadCostPerTokenAbove200k: 0.00000005,
+    cacheWriteCostPerTokenAbove200k: 0.000000625,
+    cacheWrite1hCostPerTokenAbove200k: 0.000001,
   },
   "claude-haiku-4-5": {
     inputCostPerToken: 0.000001,
@@ -140,7 +200,25 @@ const FALLBACK_PRICING: Record<string, ModelPricing> = {
 // No above-200k fields, and that absence is an assertion: the page says fast
 // pricing "applies across the full context window", so there is no long-context
 // tier to model on top of it.
+//
+// Newer models (checked 2026-12-22) keep the same doubling: Fable 5.2 is
+// $16/$80 and Opus 5.5/5.6 are $8/$40. Their cache reads use each model's own
+// multiplier (0.025x and 0.05x), not 0.1x.
 const FAST_PRICING: Record<string, ModelPricing> = {
+  "claude-fable-5-2": {
+    inputCostPerToken: 0.000016,
+    outputCostPerToken: 0.00008,
+    cacheWriteCostPerToken: 0.00002,
+    cacheWrite1hCostPerToken: 0.000032,
+    cacheReadCostPerToken: 0.0000004,
+  },
+  "claude-opus-5-5": {
+    inputCostPerToken: 0.000008,
+    outputCostPerToken: 0.00004,
+    cacheWriteCostPerToken: 0.00001,
+    cacheWrite1hCostPerToken: 0.000016,
+    cacheReadCostPerToken: 0.0000004,
+  },
   "claude-opus-5": {
     inputCostPerToken: 0.00001,
     outputCostPerToken: 0.00005,
@@ -149,6 +227,34 @@ const FAST_PRICING: Record<string, ModelPricing> = {
     cacheReadCostPerToken: 0.000001,
   },
 };
+
+/**
+ * True when `lowerId` contains `token` and the token is not cut out of a longer
+ * number.
+ *
+ * Plain `includes` is wrong for point releases: a dated Fable 5 id such as
+ * `claude-fable-5-20260801` contains `fable-5-2`, so it would be priced as
+ * Fable 5.2.
+ */
+function idHasToken(lowerId: string, token: string): boolean {
+  let at = lowerId.indexOf(token);
+  while (at !== -1) {
+    const next = lowerId.charCodeAt(at + token.length);
+    if (!(next >= 48 && next <= 57)) return true;
+    at = lowerId.indexOf(token, at + 1);
+  }
+  return false;
+}
+
+/** Model-id token → `FAST_PRICING` key, most specific first. */
+const FAST_FAMILY_MATCHERS: ReadonlyArray<readonly [string, string]> = [
+  ["fable-5-2", "claude-fable-5-2"],
+  ["opus-5-6", "claude-opus-5-5"],
+  ["opus-5-5", "claude-opus-5-5"],
+  // `opus-4-5` cannot collide with `opus-5`: the ids differ at the `4-`.
+  ["opus-5", "claude-opus-5"],
+  ["opus-4-8", "claude-opus-5"],
+];
 
 /**
  * Canonical `FAST_PRICING` key for a model id, or `null` if the model has no
@@ -164,10 +270,9 @@ const FAST_PRICING: Record<string, ModelPricing> = {
  */
 function resolveFastFamily(model: string): string | null {
   const lower = model.toLowerCase();
-  // Substring match so dated snapshots (`claude-opus-5-20251101`) resolve too.
-  // `opus-4-5` cannot collide with `opus-5`: the ids differ at the `4-`.
-  if (lower.includes("opus-5") || lower.includes("opus-4-8")) {
-    return "claude-opus-5";
+  // Token match so dated snapshots (`claude-opus-5-20251101`) resolve too.
+  for (const [token, key] of FAST_FAMILY_MATCHERS) {
+    if (idHasToken(lower, token)) return key;
   }
   return null;
 }
@@ -186,10 +291,14 @@ function resolveFastFamily(model: string): string | null {
  * known rates instead of the oldest.
  */
 const CLAUDE_FAMILY_MATCHERS: ReadonlyArray<readonly [string, string]> = [
-  // Fable / Mythos share a tier and a price.
+  // Point releases first: `fable-5-2` contains `fable-5`.
+  ["fable-5-2", "claude-fable-5-2"],
+  ["fable-5-1", "claude-fable-5-1"],
   ["fable-5", "claude-fable-5"],
   ["mythos", "claude-fable-5"],
   // Opus, newest first.
+  ["opus-5-6", "claude-opus-5-5"],
+  ["opus-5-5", "claude-opus-5-5"],
   ["opus-5", "claude-opus-5"],
   ["opus-4-8", "claude-opus-5"],
   ["opus-4-7", "claude-opus-5"],
@@ -198,27 +307,30 @@ const CLAUDE_FAMILY_MATCHERS: ReadonlyArray<readonly [string, string]> = [
   ["opus-4-1", "claude-opus-4"],
   ["3-opus", "claude-opus-4"],
   ["opus-4", "claude-opus-4"],
-  // Sonnet — one BASE price across 3.5 → 5, but the long-context tier splits
+  // Sonnet — one BASE price across 3.5 → 4.6, but the long-context tier splits
   // the family on the same 4.6 boundary the pricing page draws: 4.6 and later
   // are flat across the full 1M window, 4.5 and earlier carry the priced-beta
   // surcharge. Generation-qualified ids therefore have to resolve before the
   // bare `sonnet` catch-all, exactly as Opus does above — and `sonnet-4-6`
   // before `sonnet-4`, since the former contains the latter.
+  ["sonnet-5-6", "claude-sonnet-5-5"],
+  ["sonnet-5-5", "claude-sonnet-5-5"],
   ["sonnet-5", "claude-sonnet-5"],
-  ["sonnet-4-6", "claude-sonnet-5"],
+  ["sonnet-4-6", "claude-sonnet-4-6"],
   ["sonnet-4-5", "claude-sonnet-4"],
   ["sonnet-4", "claude-sonnet-4"],
   ["3-7-sonnet", "claude-sonnet-4"],
   ["3-5-sonnet", "claude-sonnet-4"],
   // Haiku.
+  ["haiku-5-5", "claude-haiku-5-5"],
   ["haiku-4-5", "claude-haiku-4-5"],
   ["3-5-haiku", "claude-haiku-3.5"],
   ["haiku-3", "claude-haiku-3.5"],
   // Unversioned or future ids inherit the newest known rates for their family.
-  ["opus", "claude-opus-5"],
-  ["sonnet", "claude-sonnet-5"],
-  ["haiku", "claude-haiku-4-5"],
-  ["fable", "claude-fable-5"],
+  ["opus", "claude-opus-5-5"],
+  ["sonnet", "claude-sonnet-5-5"],
+  ["haiku", "claude-haiku-5-5"],
+  ["fable", "claude-fable-5-2"],
 ];
 
 /**
@@ -231,7 +343,7 @@ const CLAUDE_FAMILY_MATCHERS: ReadonlyArray<readonly [string, string]> = [
 function resolveClaudeFamily(model: string): string | null {
   const lower = model.toLowerCase();
   for (const [token, key] of CLAUDE_FAMILY_MATCHERS) {
-    if (lower.includes(token)) return key;
+    if (idHasToken(lower, token)) return key;
   }
   return null;
 }
@@ -285,25 +397,30 @@ function parseLiteLLMEntry(entry: Record<string, unknown>): ModelPricing {
   // longer TTL. Carried through only when LiteLLM publishes it, so a model
   // with a single write rate keeps flat cache-write pricing.
   const cacheWrite1h = entry["cache_creation_input_token_cost_above_1hr"];
+  // Long-prompt tier. LiteLLM names the boundary in the key: 200k for the Sonnet
+  // 3.5→4.5 lineage, 100k for Haiku 5.5. One model never publishes both.
+  const at100k = typeof entry["input_cost_per_token_above_100k_tokens"] === "number";
+  const tier = at100k ? "above_100k_tokens" : "above_200k_tokens";
   // Tiered >200k pricing (Claude 1M-context / long-context surcharge). Only
   // carried through when LiteLLM actually publishes the field for this model,
   // so models without a tier keep flat pricing. See A4.
-  const inputAbove = entry["input_cost_per_token_above_200k_tokens"];
-  const outputAbove = entry["output_cost_per_token_above_200k_tokens"];
+  const inputAbove = entry[`input_cost_per_token_${tier}`];
+  const outputAbove = entry[`output_cost_per_token_${tier}`];
   // The same tier applied to the three cache categories (#393). Carried through
   // only where LiteLLM publishes them, so a model without a tier keeps flat
   // cache pricing — `claude-sonnet-4-5` publishes all three, every current
   // Claude publishes none.
-  const cacheReadAbove = entry["cache_read_input_token_cost_above_200k_tokens"];
-  const cacheWriteAbove = entry["cache_creation_input_token_cost_above_200k_tokens"];
+  const cacheReadAbove = entry[`cache_read_input_token_cost_${tier}`];
+  const cacheWriteAbove = entry[`cache_creation_input_token_cost_${tier}`];
   const cacheWrite1hAbove =
-    entry["cache_creation_input_token_cost_above_1hr_above_200k_tokens"];
+    entry[`cache_creation_input_token_cost_above_1hr_${tier}`];
   return {
     inputCostPerToken: input,
     outputCostPerToken: output,
     cacheWriteCostPerToken: cacheWrite,
     cacheReadCostPerToken: cacheRead,
     ...(typeof cacheWrite1h === "number" ? { cacheWrite1hCostPerToken: cacheWrite1h } : {}),
+    ...(at100k ? { longContextBoundary: 100_000 } : {}),
     ...(typeof inputAbove === "number" ? { inputCostPerTokenAbove200k: inputAbove } : {}),
     ...(typeof outputAbove === "number" ? { outputCostPerTokenAbove200k: outputAbove } : {}),
     ...(typeof cacheReadAbove === "number" ? { cacheReadCostPerTokenAbove200k: cacheReadAbove } : {}),
@@ -330,8 +447,10 @@ function buildPricingMap(
   return map;
 }
 
+const FALLBACK_MAP: Map<string, ModelPricing> = new Map(Object.entries(FALLBACK_PRICING));
+
 function useFallback(): void {
-  pricingMap = new Map(Object.entries(FALLBACK_PRICING));
+  pricingMap = FALLBACK_MAP;
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
@@ -438,7 +557,7 @@ export async function loadPricing(): Promise<void> {
  * request, so absence really is standard far more often than not.
  */
 export function getModelPricing(model: string, speed?: string): ModelPricing {
-  const map = pricingMap ?? new Map(Object.entries(FALLBACK_PRICING));
+  const map = pricingMap ?? FALLBACK_MAP;
 
   // 0. Fast mode short-circuits the whole resolution chain: LiteLLM publishes
   //    no fast rates, so there is nothing in `map` to find and the fallback
@@ -569,6 +688,7 @@ const CLAUDE_MAX_CONTEXT_MATCHERS: ReadonlyArray<readonly [string, number]> = [
   ["sonnet-4-5", 200_000],
   ["sonnet-4", 200_000],
   ["sonnet", 200_000],
+  ["haiku-5", 1_000_000],
   ["haiku", 200_000],
   // Unversioned or future ids inherit the newest known window.
   ["opus", 1_000_000],
@@ -585,7 +705,7 @@ export function getModelMaxContextTokens(model: string): number {
   // which opt a 200k-default model into the long-context tier.
   if (lower.includes("[1m]") || lower.includes(":1m")) return 1_000_000;
   for (const [token, size] of CLAUDE_MAX_CONTEXT_MATCHERS) {
-    if (lower.includes(token)) return size;
+    if (idHasToken(lower, token)) return size;
   }
   return 200_000; // safe fallback for any unknown model
 }
@@ -604,8 +724,18 @@ export interface TokenCounts {
   cacheReadTokens: number;
 }
 
-/** Prompt-size threshold that selects the long-context pricing tier. */
+/** Default prompt-size threshold that selects the long-context pricing tier. */
 export const TIER_BOUNDARY = 200_000;
+
+/**
+ * The prompt size above which this model's long tier applies.
+ *
+ * Anything that pre-sorts turns into base/long buckets must use this rather than
+ * `TIER_BOUNDARY`, or it disagrees with `selectEffectiveRates` for Haiku 5.5.
+ */
+export function longContextBoundaryOf(pricing: ModelPricing): number {
+  return pricing.longContextBoundary ?? TIER_BOUNDARY;
+}
 
 /**
  * Which long-context tier to bill a `TokenCounts` at.
@@ -714,7 +844,7 @@ export function selectEffectiveRates(
     tokens.inputTokens + tokens.cacheReadTokens + tokens.cacheCreateTokens;
   const longContext =
     publishesLongRates &&
-    (tier === "long" || (tier === "auto" && promptTokens > TIER_BOUNDARY));
+    (tier === "long" || (tier === "auto" && promptTokens > longContextBoundaryOf(pricing)));
 
   const inputRate =
     longContext && pricing.inputCostPerTokenAbove200k !== undefined
@@ -789,13 +919,33 @@ export function applyPricing(
 }
 
 /**
+ * What one assistant turn cost, including any advisor calls made inside it.
+ *
+ * Every per-turn cost must come through here. Advisor calls are a separate
+ * request to a separate model that the transcript leaves out of the turn's own
+ * token counts, so pricing the turn's tokens alone silently drops them.
+ *
+ * Each advisor call is priced on its own: its own model, its own prompt size,
+ * and standard speed, because the transcript does not say what speed it ran at.
+ */
+export function priceTurn(
+  turn: TokenCounts & { model: string; speed?: string; advisorUsage?: AdvisorUsage[] }
+): number {
+  let cost = applyPricing(getModelPricing(turn.model, turn.speed), turn);
+  for (const call of turn.advisorUsage ?? []) {
+    cost += applyPricing(getModelPricing(call.model), call);
+  }
+  return cost;
+}
+
+/**
  * Compute cost for a single usage turn.
  */
 export async function computeTurnCost(turn: UsageTurn): Promise<number> {
   if (!pricingMap) {
     await loadPricing();
   }
-  return applyPricing(getModelPricing(turn.model, turn.speed), turn);
+  return priceTurn(turn);
 }
 
 /**
@@ -814,7 +964,7 @@ export async function computeTurnCost(turn: UsageTurn): Promise<number> {
  * behaviour every other pre-`loadPricing` caller already gets.
  */
 export function computeTurnCostSync(turn: UsageTurn): number {
-  return applyPricing(getModelPricing(turn.model, turn.speed), turn);
+  return priceTurn(turn);
 }
 
 /**

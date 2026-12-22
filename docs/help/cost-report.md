@@ -83,7 +83,8 @@ An **All projects →** link jumps back to this cross-project report.
 
 All figures use the same per-model LiteLLM pricing (24-hour cached, with
 built-in Opus/Sonnet/Haiku fallbacks) as the Usage and Stats pages, so numbers
-agree to within floating-point rounding. Subagent (Task) spend is included;
-long-context tokens above the 200k boundary are billed at the higher tier; and
+agree to within floating-point rounding. Subagent spend is included, whether the
+agent was started by a Task or a Workflow, and so are advisor calls;
+long prompts on models with a long-prompt tier are billed at the higher rate; and
 re-logged duplicate messages are counted once. See **Usage** for the full
 accounting rules.

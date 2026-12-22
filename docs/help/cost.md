@@ -77,22 +77,31 @@ read, $7.50/M for 5-minute writes and $12/M for 1-hour writes.
 
 **A 1M context window does not imply a long-context surcharge.** Anthropic's
 pricing page states that Claude 4.6 and later include the full 1M window at
-standard pricing, so Opus 5 / 4.8 / 4.7 / 4.6, Sonnet 5 / 4.6 and Fable 5 are
-billed flat no matter how long the prompt gets. The surcharge is real only for
-the Sonnet 3.5–4.5 lineage, whose 1M window shipped as a priced beta at 2× input
-and 1.5× output.
+standard pricing, so Fable 5.x, Opus 5.x / 4.8 / 4.7 / 4.6 and Sonnet 5.x / 4.6
+are billed flat no matter how long the prompt gets. Two exceptions carry a
+surcharge:
+
+- The Sonnet 3.5–4.5 lineage, whose 1M window shipped as a priced beta at 2×
+  input and 1.5× output above 200K.
+- **Haiku 5.5**, whose boundary is **100K**, not 200K: $0.10/M input and $0.50/M
+  output up to 100K prompt tokens, and five times that above it.
 
 An **Input $/M**, **Output $/M**, **Cache Read $/M** or **Cache Write $/M**
-override scales the matching above-200K rate by the same proportion, so the tier
+override scales the matching long-prompt rate by the same proportion, so the tier
 keeps its shape rather than leaving long prompts at the provider's list price.
 
 ### Fast mode
 
-Fast mode (`speed: "fast"`, currently a research preview on Claude Opus 5 and
-Opus 4.8) trades price for speed: **$10/M input and $50/M output against the
-standard $5/$25** — double. Minder reads `usage.speed` from each turn and prices
-fast turns from that table, with the usual cache multipliers on top ($12.50/M for
-5-minute writes, $20/M for 1-hour, $1/M reads).
+Fast mode (`speed: "fast"`) trades price for speed, at double the standard rate:
+
+| Model | Fast input | Fast output |
+|---|---|---|
+| Fable 5.2 | $16/M | $80/M |
+| Opus 5.5 and 5.6 | $8/M | $40/M |
+| Opus 5 and 4.8 | $10/M | $50/M |
+
+Minder reads `usage.speed` from each turn and prices fast turns from that table,
+with each model's usual cache multipliers on top.
 
 Two edges worth knowing:
 
@@ -104,6 +113,17 @@ Two edges worth knowing:
 
 Fast mode is unavailable on Opus 4.7 and Opus 4.6 even though they share Opus 5's
 pricing family, so those models are always billed standard.
+
+### Advisor calls
+
+When Claude consults the advisor during a turn, the transcript records that call
+separately and leaves it out of the turn's own token counts. Minder adds its cost
+to the turn that made it, priced at the **advisor model's** rates.
+
+- The cost counts everywhere the session's cost does. In **by-model** breakdowns
+  it appears under the model that made the call, not the advisor model.
+- Token totals, context fill and cache figures do not include advisor tokens,
+  because the advisor runs in its own context window.
 
 ### Important notes
 

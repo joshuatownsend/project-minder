@@ -30,10 +30,11 @@ import {
   loadPricing,
   getModelPricing,
   applyPricing,
-  TIER_BOUNDARY,
+  longContextBoundaryOf,
   type TokenCounts,
 } from "../usage/costCalculator";
 import { extractCacheCreate1hTokens } from "../usage/cacheTtl";
+import { extractAdvisorUsage } from "../usage/advisorUsage";
 import {
   readDiskCache,
   writeDiskCache,
@@ -453,6 +454,7 @@ async function scanSessionFileRaw(
     let searchLen = 0;
     // Collect one-shot detection data during the same pass
     const lightTurns: UsageTurn[] = [];
+    const seenMessageIds = new Set<string>();
     // A3: propagate the most-recent primary user prompt onto following assistant
     // turns so `classifyTurn` attributes intent — mirrors the DB ingest path so
     // the per-session workMode (and any category-derived view) agrees across
@@ -568,7 +570,7 @@ async function scanSessionFileRaw(
             effortMix[entry.effort] = (effortMix[entry.effort] || 0) + 1;
           }
           const usage = msg.usage;
-          if (usage) {
+          if (usage && isFirstLineOfMessage(seenMessageIds, entry)) {
             const inp = usage.input_tokens || 0;
             const out = usage.output_tokens || 0;
             const cc  = usage.cache_creation_input_tokens || 0;
@@ -588,6 +590,7 @@ async function scanSessionFileRaw(
               perModelTokens, model, inp, out, cc, cr, cc1h,
               (usage as { speed?: string }).speed,
             );
+            accumulateAdvisor(perModelTokens, usage);
           }
 
           if (entry.isApiErrorMessage) errorCount++;
@@ -1681,7 +1684,7 @@ function accumulateTurn(
   // Fast mode is checked first and wins outright: it is priced across the full
   // context window, so a fast turn has no long-context variant to fall into.
   // Bucket by the size of the whole prompt, not just its uncached part —
-  // cached tokens still count toward the >200k boundary, and Claude Code
+  // cached tokens still count toward the long-tier boundary, and Claude Code
   // reports them separately, so a cache-heavy long request would otherwise
   // land in the base bucket. Must match `applyPricing`'s `auto` rule exactly:
   // this function's whole job is to pre-decide the tier that function would
@@ -1689,10 +1692,38 @@ function accumulateTurn(
   const bucket =
     speed === "fast"
       ? tiers.fast
-      : inp + cr + cc > TIER_BOUNDARY
+      : inp + cr + cc > longContextBoundaryOf(getModelPricing(model ?? ""))
         ? tiers.long
         : tiers.base;
   addInto(bucket, { i: inp, o: out, cc, cc1h, cr });
+}
+
+/** Accumulate the advisor calls made inside one assistant message. */
+function accumulateAdvisor(map: PerModelTokens, usage: unknown): void {
+  for (const c of extractAdvisorUsage(usage) ?? []) {
+    accumulateTurn(
+      map, c.model, c.inputTokens, c.outputTokens,
+      c.cacheCreateTokens, c.cacheReadTokens, c.cacheCreate1hTokens ?? 0,
+    );
+  }
+}
+
+/**
+ * True the first time a message is seen.
+ *
+ * Claude Code writes one transcript line per content block and repeats the whole
+ * message's `usage` on every line, so counting usage per line multiplies it. The
+ * usage parser and the DB ingest both count the first line only; this keeps the
+ * session scanners on the same rule. A message with no id counts every time.
+ */
+function isFirstLineOfMessage(seen: Set<string>, entry: ConversationEntry): boolean {
+  const id =
+    (entry.message as { id?: string } | undefined)?.id ??
+    (entry as { requestId?: string }).requestId;
+  if (!id) return true;
+  if (seen.has(id)) return false;
+  seen.add(id);
+  return true;
 }
 
 /** Fold one already-split map into another, preserving the split. */
@@ -1747,8 +1778,11 @@ async function scanConversationFile(filePath: string): Promise<{
   };
 
   try {
+    // Bucketing below asks each model where its long tier starts.
+    await loadPricing();
     const content = await fs.readFile(filePath, "utf-8");
     const lines = content.split("\n").filter(Boolean);
+    const seenMessageIds = new Set<string>();
 
     for (const line of lines) {
       try {
@@ -1760,7 +1794,7 @@ async function scanConversationFile(filePath: string): Promise<{
           const model = msg.model;
           if (model && model !== "<synthetic>") result.models.add(model);
           const usage = msg.usage;
-          if (usage) {
+          if (usage && isFirstLineOfMessage(seenMessageIds, entry)) {
             const inp = usage.input_tokens || 0;
             const out = usage.output_tokens || 0;
             const cc  = usage.cache_creation_input_tokens || 0;
@@ -1774,6 +1808,7 @@ async function scanConversationFile(filePath: string): Promise<{
               result.perModelTokens, model, inp, out, cc, cr, cc1h,
               (usage as { speed?: string }).speed,
             );
+            accumulateAdvisor(result.perModelTokens, usage);
           }
           if (entry.isApiErrorMessage) result.errors++;
           if (Array.isArray(msg.content)) {

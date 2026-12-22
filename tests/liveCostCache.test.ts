@@ -25,19 +25,12 @@ vi.mock("@/lib/data/indexedLiveMetrics", () => ({
 
 vi.mock("@/lib/usage/costCalculator", () => ({
   loadPricing: vi.fn().mockResolvedValue(undefined),
-  getModelPricing: vi.fn(() => ({
-    inputCostPerToken: 0.000003,
-    outputCostPerToken: 0.000015,
-    cacheWriteCostPerToken: 0.00000375,
-    cacheReadCostPerToken: 0.0000003,
-  })),
-  applyPricing: vi.fn(
-    (pricing: { inputCostPerToken: number; outputCostPerToken: number; cacheWriteCostPerToken: number; cacheReadCostPerToken: number },
-     tokens: { inputTokens: number; outputTokens: number; cacheCreateTokens: number; cacheReadTokens: number }) =>
-      tokens.inputTokens * pricing.inputCostPerToken +
-      tokens.outputTokens * pricing.outputCostPerToken +
-      tokens.cacheCreateTokens * pricing.cacheWriteCostPerToken +
-      tokens.cacheReadTokens * pricing.cacheReadCostPerToken
+  priceTurn: vi.fn(
+    (t: { inputTokens: number; outputTokens: number; cacheCreateTokens: number; cacheReadTokens: number }) =>
+      t.inputTokens * 0.000003 +
+      t.outputTokens * 0.000015 +
+      t.cacheCreateTokens * 0.00000375 +
+      t.cacheReadTokens * 0.0000003
   ),
   getModelMaxContextTokens: vi.fn(() => 200_000),
 }));

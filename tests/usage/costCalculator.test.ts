@@ -148,9 +148,13 @@ describe("costCalculator", () => {
       expect(pricing.outputCostPerToken).toBe(0.00005);
     });
 
-    it("every Sonnet generation shares the $3 rate", () => {
+    it("Sonnet 5 bills at $2, not the $3 of the 4.x line", () => {
+      expect(getModelPricing("claude-sonnet-5").inputCostPerToken).toBe(0.000002);
+      expect(getModelPricing("claude-sonnet-5").outputCostPerToken).toBe(0.00001);
+    });
+
+    it("every Sonnet generation through 4.6 shares the $3 rate", () => {
       for (const id of [
-        "claude-sonnet-5",
         "claude-sonnet-4-6",
         "claude-sonnet-4-5",
         "claude-3-7-sonnet-20250219",
@@ -169,16 +173,16 @@ describe("costCalculator", () => {
     it("an unversioned opus id inherits the NEWEST known Opus rate", () => {
       // Previously fell to the oldest ($15). A future `claude-opus-6` should
       // inherit today's rates, not those of a retired generation.
-      expect(getModelPricing("some-new-opus-model").inputCostPerToken).toBe(OPUS_MODERN_INPUT);
+      expect(getModelPricing("some-new-opus-model").inputCostPerToken).toBe(0.000004);
     });
 
     it("fancy-haiku-v2 inherits the newest known Haiku rate", () => {
-      expect(getModelPricing("fancy-haiku-v2").inputCostPerToken).toBe(0.000001);
+      expect(getModelPricing("fancy-haiku-v2").inputCostPerToken).toBe(0.0000001);
     });
 
     it("new-sonnet-experimental matches sonnet pricing by keyword", () => {
       const pricing = getModelPricing("new-sonnet-experimental");
-      expect(pricing.inputCostPerToken).toBe(SONNET_INPUT);
+      expect(pricing.inputCostPerToken).toBe(0.000002);
     });
   });
 
@@ -187,8 +191,8 @@ describe("costCalculator", () => {
       // No opus/sonnet/haiku keyword and not in any map, but recognizably
       // Claude — Sonnet is a reasonable same-family approximation.
       const pricing = getModelPricing("claude-experimental-zzz");
-      expect(pricing.inputCostPerToken).toBe(SONNET_INPUT);
-      expect(pricing.outputCostPerToken).toBe(SONNET_OUTPUT);
+      expect(pricing.inputCostPerToken).toBe(0.000002);
+      expect(pricing.outputCostPerToken).toBe(0.00001);
     });
 
     it("an unknown non-Claude id returns zero (unknown) pricing, NOT Claude rates", () => {
@@ -221,8 +225,8 @@ describe("costCalculator", () => {
       // Claude files would report $0. Whitespace-only behaves the same.
       for (const sentinel of ["", "   "]) {
         const pricing = getModelPricing(sentinel);
-        expect(pricing.inputCostPerToken, JSON.stringify(sentinel)).toBe(SONNET_INPUT);
-        expect(pricing.outputCostPerToken, JSON.stringify(sentinel)).toBe(SONNET_OUTPUT);
+        expect(pricing.inputCostPerToken, JSON.stringify(sentinel)).toBe(0.000002);
+        expect(pricing.outputCostPerToken, JSON.stringify(sentinel)).toBe(0.00001);
       }
     });
   });

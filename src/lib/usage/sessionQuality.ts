@@ -32,8 +32,8 @@ function cacheRebuildWaste(t: UsageTurn): number {
 // Used to derive context-fill % per turn (input_tokens / window).
 //
 // Two tiers of 1M-context models:
-//   • 1M *by default* — Fable 5, Mythos 5, Sonnet 5, and the current Opus line
-//     (4.6/4.7/4.8). These ship a 1M window with no opt-in, so they map to 1M
+//   • 1M *by default* — every generation-5 model (Fable, Mythos, Opus, Sonnet,
+//     Haiku, point releases included) and Opus 4.6/4.7/4.8. These ship a 1M window with no opt-in, so they map to 1M
 //     directly below.
 //   • 1M *via opt-in* — the Sonnet 4.x SKU and Opus 4.5-and-earlier, opted into
 //     with the `[1m]` suffix on the model id (Claude Code surfaces it in JSONL
@@ -55,7 +55,9 @@ const KNOWN_CONTEXT_WINDOWS: Array<[RegExp, number]> = [
   // `(?![0-9])` pins the version so `claude-opus-4-8[1m]` / `-<date>` match
   // but a hypothetical `claude-opus-4-80` / `claude-sonnet-50` doesn't.
   [/^claude-opus-4-[678](?![0-9])/i, ONE_MILLION_CONTEXT],
-  [/^claude-sonnet-5(?![0-9])/i, ONE_MILLION_CONTEXT],
+  // Every generation-5 model, point releases included. Opus and Haiku were
+  // missing here, so Opus 5.x turns were measured against 200K.
+  [/^claude-(opus|sonnet|haiku)-5(?![0-9])/i, ONE_MILLION_CONTEXT],
   // Sonnet 4.x + Opus 4.5-and-earlier + Haiku — 200K standard (1M is opt-in
   // via the `[1m]` suffix, resolved before this table).
   [/^claude-(opus|sonnet|haiku)-/i, 200_000],
@@ -67,7 +69,7 @@ const KNOWN_CONTEXT_WINDOWS: Array<[RegExp, number]> = [
 const warnedModels = new Set<string>();
 
 /**
- * Look up a model's context window in tokens. Fable 5 / Mythos 5 / Sonnet 5 /
+ * Look up a model's context window in tokens. Every generation-5 model and
  * Opus 4.6–4.8 are 1M by default; the `[1m]` suffix additionally flags the
  * opt-in 1M SKU on Sonnet 4.x / older Opus. Unknown models log a one-time warn
  * and fall back to 200K.

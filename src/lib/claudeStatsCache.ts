@@ -26,7 +26,7 @@ export interface CachedTokenBucket {
  */
 export interface CachedModelBuckets {
   base?: CachedTokenBucket;
-  /** Turns whose own prompt exceeded 200k, billed at the above-200k rates. */
+  /** Turns whose own prompt exceeded the model's long-tier boundary. */
   long?: CachedTokenBucket;
   /** `usage.speed === "fast"` turns, billed at the premium fast-mode rates. */
   fast?: CachedTokenBucket;
@@ -66,6 +66,10 @@ export interface CachedFileStats {
 /**
  * Bumped 1 → 2 when `perModel` was added (#394).
  *
+ * Bumped 2 → 3 because the stored buckets themselves changed: usage is now
+ * counted once per message instead of once per transcript line, advisor calls
+ * are included, and Haiku 5.5's long tier starts at 100k tokens.
+ *
  * `readDiskCache` discards any other version outright rather than migrating.
  * That is the whole healing mechanism and it is deliberate: this file is a
  * derived index over transcripts that are still sitting on disk, so the cost of
@@ -73,7 +77,7 @@ export interface CachedFileStats {
  * inventing a per-model split that was never recorded. A wrong number that
  * looks precise is worse than a rescan.
  */
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 interface DiskCache {
   version: number;

@@ -24,7 +24,7 @@
  * priced from a different table than the same turn recomputed live — the
  * exact-ratio parity divergence in #220.
  *
- * The fixture carries the 126 model entries the suite actually names, taken
+ * The fixture carries the 133 model entries the suite actually names, taken
  * verbatim from LiteLLM, trimmed to the fields `parseLiteLLMEntry` reads
  * (26 KB, not 1.2 MB). Pinning also means an upstream pricing change can no
  * longer turn this suite red on its own.
@@ -51,6 +51,7 @@
  *   "cache_read_input_token_cost_above_200k_tokens",
  *   "cache_creation_input_token_cost_above_200k_tokens",
  *   "cache_creation_input_token_cost_above_1hr_above_200k_tokens",
+ *   // plus the same five keys ending `_above_100k_tokens` (Haiku 5.5)
  *   "max_input_tokens", "max_tokens"];
  * // keep entries matching `want`, projected onto FIELDS → tests/fixtures/litellm-pricing.json
  * // JSON.stringify(out, null, 1), no trailing newline — matches the committed file.

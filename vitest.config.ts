@@ -21,7 +21,7 @@ export default defineConfig({
     // Order matters: `pinPricing` explains itself in terms of where
     // `isolateStateDir` puts the pricing cache, and both must run before any
     // test module is imported.
-    setupFiles: ["tests/setup/isolateStateDir.ts", "tests/setup/pinPricing.ts"],
+    setupFiles: ["tests/setup/clearGitEnv.ts", "tests/setup/isolateStateDir.ts", "tests/setup/pinPricing.ts"],
     // Pin the hook order this suite depends on rather than inheriting it.
     //
     // `stack` runs `beforeEach` in registration order and `afterEach` in

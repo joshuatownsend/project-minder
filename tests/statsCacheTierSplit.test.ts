@@ -135,7 +135,7 @@ describe("scan-cache tier split (#394)", () => {
     await (await freshScanner()).scanAllClaudeConversations();
 
     const cache = await readCache();
-    expect(cache.version).toBe(2);
+    expect(cache.version).toBe(3);
 
     const entry = Object.values(cache.entries)[0] as {
       perModel?: Record<string, Record<string, unknown>>;
