@@ -1,198 +1,233 @@
 /**
- * Logic for auto-applying Project Minder setup to a managed project.
- * Handles CLAUDE.md instruction appending and hooks scaffolding,
- * both idempotently — safe to run multiple times.
+ * Applies Project Minder's planning setup, from the Setup page.
+ *
+ * - "instructions" puts the current rules in one project's AGENTS.md, imported
+ *   by CLAUDE.md, replacing older versions of the rules.
+ * - "hooks" installs one format check in the user's Claude settings and retires
+ *   the per-project validators this page used to install.
+ *
+ * Both are safe to repeat, back up what they change, and support a dry run.
  */
 
 import { promises as fs } from "fs";
 import path from "path";
-import {
-  CLAUDE_MD_TODO_BLOCK,
-  CLAUDE_MD_MANUAL_STEPS_BLOCK,
-  HOOKS_SETTINGS_SNIPPET,
-  HOOKS_VALIDATE_TODO,
-  HOOKS_VALIDATE_MANUAL_STEPS,
-} from "./setup-content";
-import { writeFileAtomic } from "./atomicWrite";
+import { writeFileAtomic, withFileLock } from "./atomicWrite";
+import { getPrimaryClaudeHome } from "./claudeHome";
+import { PLANNING_RULES_START_RE } from "./planning/rulesBlock";
+import { parseWslUncPath } from "./wsl";
+import { planInstructions, type InstructionsLayout } from "./planning/instructions";
+import { PLANNING_HOOK_FILENAME, PLANNING_HOOK_SOURCE } from "./planning/hookSource";
+import { HOOKS_SETTINGS_SNIPPET } from "./setup-content";
 
-export type ApplyAction = "claude-md" | "hooks" | "both";
+export type ApplyAction = "instructions" | "hooks" | "both";
 export type ApplyStatus = "applied" | "already-present";
 
-export interface ClaudeMdResult {
-  todo: ApplyStatus;
-  manualSteps: ApplyStatus;
+export interface InstructionsResult {
+  layout: InstructionsLayout;
+  /** Nothing was changed: AGENTS.md and CLAUDE.md differ and need merging first. */
+  needsMerge: boolean;
+  agents: ApplyStatus;
+  claude: ApplyStatus;
+  /** Text of the older sections taken out. */
+  removed: string[];
+  /** When a merge is needed: lines found only in AGENTS.md. */
+  onlyInAgents: string[];
 }
 
 export interface HooksResult {
-  settingsJson: ApplyStatus;
-  validateTodo: ApplyStatus;
-  validateManualSteps: ApplyStatus;
+  script: ApplyStatus;
+  settings: ApplyStatus;
+  /** Older validators no longer run in this project, as "settings file: script". */
+  retired: string[];
+  /**
+   * The project doesn't have the new rules, so the check ignores it. Any older
+   * validators were left on.
+   */
+  rulesMissing: boolean;
 }
 
 export interface ApplyResult {
-  claudeMd?: ClaudeMdResult;
+  dryRun: boolean;
+  instructions?: InstructionsResult;
   hooks?: HooksResult;
 }
 
-const TODO_SENTINEL = /^## TODO\s*$/m;
-const MANUAL_STEPS_SENTINEL = /^## Manual Step Logging\s*$/m;
-
-const HOOK_COMMANDS = [
-  "validate-todo-format.mjs",
-  "validate-manual-steps.mjs",
-] as const;
-
-// Parse once at module load — HOOKS_SETTINGS_SNIPPET never changes
-interface HookCommand {
-  type: string;
-  command: string;
+export interface ApplyOptions {
+  dryRun?: boolean;
+  /** Overridden in tests. */
+  claudeHome?: string;
 }
-interface PreToolUseEntry {
-  matcher: string;
-  hooks: HookCommand[];
+
+interface HookCommand {
+  type?: string;
+  command?: string;
+}
+interface HookEntry {
+  matcher?: string;
+  hooks?: HookCommand[];
 }
 interface SettingsShape {
-  hooks?: {
-    PreToolUse?: PreToolUseEntry[];
-    [key: string]: unknown;
-  };
+  hooks?: { PreToolUse?: HookEntry[]; [key: string]: unknown };
   [key: string]: unknown;
 }
-const DESIRED_HOOK_ENTRY = (JSON.parse(HOOKS_SETTINGS_SNIPPET) as SettingsShape).hooks
-  ?.PreToolUse?.[0];
+
+const RETIRED_SCRIPTS = ["validate-todo-format.mjs", "validate-manual-steps.mjs"];
+const HOOK_ENTRY = (JSON.parse(HOOKS_SETTINGS_SNIPPET) as SettingsShape).hooks!.PreToolUse![0];
 
 export async function applySetup(
   projectPath: string,
-  action: ApplyAction
+  action: ApplyAction,
+  opts: ApplyOptions = {}
 ): Promise<ApplyResult> {
-  const result: ApplyResult = {};
-  if (action === "claude-md" || action === "both") result.claudeMd = await applyClaudeMd(projectPath);
-  if (action === "hooks" || action === "both") result.hooks = await applyHooks(projectPath);
+  const dryRun = opts.dryRun ?? false;
+  const result: ApplyResult = { dryRun };
+  if (action !== "hooks") result.instructions = await applyInstructions(projectPath, dryRun);
+  if (action !== "instructions") {
+    // After a real or previewed Step 1, unless it stopped for a merge.
+    const rulesActive =
+      (result.instructions !== undefined && !result.instructions.needsMerge) ||
+      (await hasPlanningRules(projectPath));
+    result.hooks = await applyHooks(projectPath, opts.claudeHome ?? getPrimaryClaudeHome(), dryRun, rulesActive);
+  }
   return result;
 }
 
-async function backupFile(filePath: string): Promise<void> {
+async function readOrNull(filePath: string): Promise<string | null> {
   try {
-    await fs.copyFile(filePath, `${filePath}.minder-bak`);
-  } catch {
-    // Source doesn't exist — nothing to back up
+    return await fs.readFile(filePath, "utf-8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
   }
 }
 
-// ─── CLAUDE.md ────────────────────────────────────────────────────────────────
+/** Same test as the installed check: without the marker it does nothing. */
+async function hasPlanningRules(projectPath: string): Promise<boolean> {
+  const files = await Promise.all(
+    ["AGENTS.md", "CLAUDE.md"].map((name) => readOrNull(path.join(projectPath, name)))
+  );
+  return files.some((text) => text !== null && PLANNING_RULES_START_RE.test(text));
+}
 
-async function applyClaudeMd(projectPath: string): Promise<ClaudeMdResult> {
-  const claudeMdPath = path.join(projectPath, "CLAUDE.md");
+/** Write `next` over `current`, keeping a backup of what was there. */
+async function replaceFile(filePath: string, current: string | null, next: string): Promise<void> {
+  if (current !== null) await writeFileAtomic(`${filePath}.minder-bak`, current);
+  await writeFileAtomic(filePath, next);
+}
 
-  let existing = "";
-  let fileExists = false;
-  try {
-    existing = await fs.readFile(claudeMdPath, "utf-8");
-    fileExists = true;
-  } catch {
-    // File doesn't exist — will be created
+async function applyInstructions(projectPath: string, dryRun: boolean): Promise<InstructionsResult> {
+  const agentsPath = path.join(projectPath, "AGENTS.md");
+  const claudePath = path.join(projectPath, "CLAUDE.md");
+  const [agents, claude] = await Promise.all([readOrNull(agentsPath), readOrNull(claudePath)]);
+  const plan = planInstructions(claude, agents);
+  const agentsChanged = plan.agents !== null && plan.agents !== agents;
+  const claudeChanged = plan.claude !== null && plan.claude !== claude;
+
+  if (!dryRun) {
+    // AGENTS.md first: CLAUDE.md must never import a file that isn't there yet.
+    if (agentsChanged) await replaceFile(agentsPath, agents, plan.agents!);
+    if (claudeChanged) await replaceFile(claudePath, claude, plan.claude!);
   }
-
-  const todoPresent = TODO_SENTINEL.test(existing);
-  const manualStepsPresent = MANUAL_STEPS_SENTINEL.test(existing);
-
-  const blocksToAdd: string[] = [];
-  if (!todoPresent) blocksToAdd.push(CLAUDE_MD_TODO_BLOCK);
-  if (!manualStepsPresent) blocksToAdd.push(CLAUDE_MD_MANUAL_STEPS_BLOCK);
-
-  if (blocksToAdd.length > 0) {
-    let content: string;
-    if (!fileExists) {
-      content = "# CLAUDE.md\n\n" + blocksToAdd.join("\n\n");
-    } else {
-      await backupFile(claudeMdPath);
-      content = existing.trimEnd() + "\n\n" + blocksToAdd.join("\n\n");
-    }
-    await writeFileAtomic(claudeMdPath, content);
-  }
-
   return {
-    todo: todoPresent ? "already-present" : "applied",
-    manualSteps: manualStepsPresent ? "already-present" : "applied",
+    layout: plan.layout,
+    needsMerge: plan.layout === "diverged",
+    agents: agentsChanged ? "applied" : "already-present",
+    claude: claudeChanged ? "applied" : "already-present",
+    removed: plan.removed,
+    onlyInAgents: plan.onlyInAgents,
   };
 }
 
-// ─── Hooks ────────────────────────────────────────────────────────────────────
-
-async function applyHooks(projectPath: string): Promise<HooksResult> {
-  const hooksDirPath = path.join(projectPath, ".claude", "hooks");
-  const settingsPath = path.join(projectPath, ".claude", "settings.local.json");
-  const validateTodoPath = path.join(hooksDirPath, "validate-todo-format.mjs");
-  const validateManualStepsPath = path.join(hooksDirPath, "validate-manual-steps.mjs");
-
-  await fs.mkdir(hooksDirPath, { recursive: true });
-
-  const [settingsJson, validateTodo, validateManualSteps] = await Promise.all([
-    mergeSettingsJson(settingsPath),
-    writeScriptIdempotent(validateTodoPath, HOOKS_VALIDATE_TODO),
-    writeScriptIdempotent(validateManualStepsPath, HOOKS_VALIDATE_MANUAL_STEPS),
-  ]);
-
-  return { settingsJson, validateTodo, validateManualSteps };
-}
-
-async function writeScriptIdempotent(filePath: string, content: string): Promise<ApplyStatus> {
+function parseSettings(raw: string | null, filePath: string): SettingsShape {
+  if (raw === null || !raw.trim()) return {};
   try {
-    const existing = await fs.readFile(filePath, "utf-8");
-    if (existing.trim() === content.trim()) return "already-present";
-    await backupFile(filePath);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    // File doesn't exist — write it fresh
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as SettingsShape;
+  } catch {
+    // reported below
   }
-  await writeFileAtomic(filePath, content);
-  return "applied";
+  throw new Error(`${filePath} contains invalid JSON. Fix it before retrying.`);
 }
 
-async function mergeSettingsJson(settingsPath: string): Promise<ApplyStatus> {
-  if (!DESIRED_HOOK_ENTRY) return "already-present";
+const preToolUse = (settings: SettingsShape): HookEntry[] =>
+  Array.isArray(settings.hooks?.PreToolUse) ? settings.hooks.PreToolUse : [];
 
-  let settings: SettingsShape = {};
-  try {
-    const raw = await fs.readFile(settingsPath, "utf-8");
-    try {
-      settings = JSON.parse(raw) as SettingsShape;
-    } catch {
-      throw new Error(`${settingsPath} contains invalid JSON — fix it manually or delete it before retrying.`);
+const commandsOf = (entry: HookEntry | null): HookCommand[] =>
+  Array.isArray(entry?.hooks) ? entry.hooks : [];
+
+async function applyHooks(
+  projectPath: string,
+  claudeHome: string,
+  dryRun: boolean,
+  rulesActive: boolean
+): Promise<HooksResult> {
+  const scriptPath = path.join(claudeHome, "hooks", PLANNING_HOOK_FILENAME);
+  const settingsPath = path.join(claudeHome, "settings.json");
+
+  // Read everything first, so invalid JSON anywhere stops us before any write.
+  const currentScript = await readOrNull(scriptPath);
+  const scriptChanged = currentScript !== PLANNING_HOOK_SOURCE;
+  const projectFiles = ["settings.json", "settings.local.json"].map((name) => ({
+    name,
+    filePath: path.join(projectPath, ".claude", name),
+  }));
+  parseSettings(await readOrNull(settingsPath), settingsPath);
+  for (const f of projectFiles) parseSettings(await readOrNull(f.filePath), f.filePath);
+
+  if (scriptChanged && !dryRun) {
+    await fs.mkdir(path.dirname(scriptPath), { recursive: true });
+    await replaceFile(scriptPath, currentScript, PLANNING_HOOK_SOURCE);
+  }
+
+  const settingsChanged = await withFileLock(settingsPath, async () => {
+    const raw = await readOrNull(settingsPath);
+    const settings = parseSettings(raw, settingsPath);
+    const entries = preToolUse(settings);
+    const wired = entries.some((e) =>
+      commandsOf(e).some((h) => h?.command?.includes(PLANNING_HOOK_FILENAME))
+    );
+    if (wired) return false;
+    if (!dryRun) {
+      settings.hooks = { ...settings.hooks, PreToolUse: [...entries, HOOK_ENTRY] };
+      await replaceFile(settingsPath, raw, JSON.stringify(settings, null, 2) + "\n");
     }
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    // File doesn't exist — start fresh
+    return true;
+  });
+
+  const retired: string[] = [];
+  // Claude inside a WSL distro reads that distro's settings, not the ones
+  // written above, so there the project's own hooks are still its only check.
+  // The same goes for any project the new check would ignore.
+  const retireFrom = !rulesActive || parseWslUncPath(projectPath) ? [] : projectFiles;
+  for (const { name, filePath } of retireFrom) {
+    await withFileLock(filePath, async () => {
+      const raw = await readOrNull(filePath);
+      if (raw === null) return;
+      const settings = parseSettings(raw, filePath);
+      const isRetired = (h: HookCommand) =>
+        RETIRED_SCRIPTS.some((script) => h?.command?.includes(script));
+      const found = preToolUse(settings).flatMap((e) => commandsOf(e).filter(isRetired));
+      if (found.length === 0) return;
+      for (const h of found) {
+        retired.push(`${name}: ${RETIRED_SCRIPTS.find((s) => h.command!.includes(s))}`);
+      }
+      if (dryRun) return;
+
+      const kept = preToolUse(settings)
+        .map((e) => (commandsOf(e).some(isRetired) ? { ...e, hooks: commandsOf(e).filter((h) => !isRetired(h)) } : e))
+        .filter((e) => !Array.isArray(e?.hooks) || e.hooks.length > 0);
+      const { PreToolUse: _old, ...otherHooks } = settings.hooks!;
+      const hooks = kept.length > 0 ? { ...otherHooks, PreToolUse: kept } : otherHooks;
+      if (Object.keys(hooks).length > 0) settings.hooks = hooks;
+      else delete settings.hooks;
+      await replaceFile(filePath, raw, JSON.stringify(settings, null, 2) + "\n");
+    });
   }
 
-  const existingEntries = Array.isArray(settings.hooks?.PreToolUse)
-    ? (settings.hooks.PreToolUse as unknown[]).filter(
-        (e): e is PreToolUseEntry =>
-          e != null && typeof e === "object" && Array.isArray((e as PreToolUseEntry).hooks)
-      )
-    : [];
-  const existingCommands = existingEntries.flatMap((e) =>
-    e.hooks
-      .filter((h): h is HookCommand => h != null && typeof h === "object" && typeof h.command === "string")
-      .map((h) => h.command)
-  );
-
-  const missingCommands = HOOK_COMMANDS.filter(
-    (sig) => !existingCommands.some((cmd) => cmd.includes(sig))
-  );
-  if (missingCommands.length === 0) return "already-present";
-
-  await backupFile(settingsPath);
-
-  // Only push hooks that aren't already present — avoids duplicate validators
-  const missingHooks = DESIRED_HOOK_ENTRY.hooks.filter((h) =>
-    missingCommands.some((sig) => h.command.includes(sig))
-  );
-
-  if (!settings.hooks) settings.hooks = {};
-  if (!Array.isArray(settings.hooks.PreToolUse)) settings.hooks.PreToolUse = [];
-  settings.hooks.PreToolUse.push({ ...DESIRED_HOOK_ENTRY, hooks: missingHooks });
-
-  await writeFileAtomic(settingsPath, JSON.stringify(settings, null, 2));
-  return "applied";
+  return {
+    script: scriptChanged ? "applied" : "already-present",
+    settings: settingsChanged ? "applied" : "already-present",
+    retired,
+    rulesMissing: !rulesActive,
+  };
 }

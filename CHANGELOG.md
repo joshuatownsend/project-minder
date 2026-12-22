@@ -6,8 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Archive finished** button on a project's TODOs and Manual Steps tabs. It previews what will move, then moves finished work and its details to the archive file.
+- `setupExcluded` in `.minder.json`: folder names the Setup page must never change.
+
+### Changed
+
+- The Setup page recommends one new set of planning rules, kept in `AGENTS.md` and imported by `CLAUDE.md`. Agents may check off, correct and archive items without asking, and must try a step themselves before logging it as manual.
+- Setup's Apply shows a preview, and replaces older rules instead of adding a second, contradictory copy.
+- `POST /api/setup/[slug]` takes `action: "instructions" | "hooks" | "both"` and `dryRun`. `"claude-md"` is gone.
+- One format check in the user's Claude settings replaces the two per-project hooks. It acts only in projects with the new rules, and rejects only problems the edit introduces.
+
 ### Fixed
 
+- The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
+- Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.
 - Costs now include advisor calls. Claude Code records them apart from the turn's own token counts, so Minder left them out entirely. Each call is priced at the advisor model's rates and added to the turn that made it, in both storage backends. By-model breakdowns show it under the model that made the call, and token totals still leave advisor tokens out.
 - Agents started by a Workflow are indexed and counted. Their transcripts sit one folder deeper than other subagents' (`subagents/workflows/<run>/`), where neither backend looked.
 - Haiku 5.5 prompts over 100,000 tokens are priced at the higher long-prompt rate.

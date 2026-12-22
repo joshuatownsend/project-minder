@@ -147,6 +147,9 @@ export interface PathMapping {
 export interface MinderConfig {
   statuses: Record<string, ProjectStatus>;
   hidden: string[]; // directory names to skip during scan
+  /** Directory names the Setup page must never apply rules or hooks to, such as
+   *  client repos with their own conventions. Edited by hand in .minder.json. */
+  setupExcluded?: string[];
   portOverrides: Record<string, number>; // slug -> custom dev port
   devRoot: string; // root directory to scan for projects (kept for backward compat; use getDevRoots())
   devRoots?: string[]; // multiple scan roots; if set, takes precedence over devRoot

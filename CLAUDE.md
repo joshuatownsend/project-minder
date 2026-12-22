@@ -77,6 +77,7 @@ This project uses **pnpm** (pinned via the `packageManager` field; CI runs `pnpm
 
 ### Worktree Overlay (`src/lib/scanner/worktrees.ts`)
 - Discovers Claude Code worktree directories in devRoot by `--claude-worktrees-` naming convention
+- `attachLinkedWorktreeOverlays` covers worktrees registered with git anywhere (`src/lib/gitWorktree.ts` reads `.git/worktrees/*`); it attaches only items missing from the main checkout and its archives
 - Reads TODO.md, MANUAL_STEPS.md, INSIGHTS.md from each worktree directory
 - Attaches `WorktreeOverlay[]` to parent project's `ProjectData` — purely read-only
 - Branch name resolved from worktree `.git` file's `gitdir:` → `HEAD` ref, with directory-name fallback
@@ -107,6 +108,8 @@ This project uses **pnpm** (pinned via the `packageManager` field; CI runs `pnpm
 - `GET /api/manual-steps` — all projects with manual steps (`?pending=true` to filter)
 - `GET /api/manual-steps/[slug]` — manual steps for one project
 - `POST /api/manual-steps/[slug]` — toggle checkbox `{lineNumber}`
+- `POST /api/projects/[slug]/archive-finished` — `{kind: "todos"|"manual-steps", dryRun?}`, moves finished work to the archive file (`planningArchiver.ts`; pure logic in `src/lib/planning/`)
+- `POST /api/setup/[slug]` — `{action: "instructions"|"hooks"|"both", dryRun?}`, applies the planning rules and format check; refuses `setupExcluded` projects
 - `GET /api/manual-steps/changes?since=ISO8601` — new-entry change events for notifications
 - `GET /api/insights` — all insights cross-project (`?project=slug`, `?q=searchterm`)
 - `GET /api/insights/[slug]` — insights for one project
