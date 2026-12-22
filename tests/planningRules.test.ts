@@ -306,3 +306,13 @@ describe("a planning block that was never closed", () => {
     expect(text).not.toContain("old rule");
   });
 });
+
+describe("a section next to the old rules", () => {
+  it("is kept even when its heading matches one of the old sub-headings", () => {
+    const { text } = withPlanningRules("## TODO\n\nold rule\n\n### Rules\n\nold detail\n\n## Rules\n\nAsk before deploying.\n");
+    expect(text).toContain("## Rules");
+    expect(text).toContain("Ask before deploying.");
+    expect(text).not.toContain("old rule");
+    expect(text).not.toContain("old detail");
+  });
+});

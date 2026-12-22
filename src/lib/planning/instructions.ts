@@ -36,11 +36,12 @@ const LEGACY_SUBTITLE = /^(?:format|rules|example entry|manual steps? logging)$/
 const IMPORT = /^@(?:\.\/)?AGENTS\.md\s*$/;
 
 const titleOf = (line: string) => line.match(HEADING)?.[2].replace(NUMBERING, "").trim();
+const levelOf = (line: string) => line.match(HEADING)?.[1].length ?? 0;
 
 /**
  * Take out the marked block and any older TODO / Manual Step sections, and
- * report where the first of them was. Sections end at the first heading that
- * isn't one of the old template's own sub-headings, whatever its level.
+ * report where the first of them was. A section ends at the first heading that
+ * isn't one of the old template's own sub-headings nested inside it.
  */
 export function stripPlanningSections(text: string): {
   lines: string[];
@@ -70,7 +71,7 @@ export function stripPlanningSections(text: string): {
     let end = i + 1;
     while (end < lines.length) {
       const next = fenced[end] ? undefined : titleOf(lines[end]);
-      if (next !== undefined && !LEGACY_SUBTITLE.test(next)) break;
+      if (next !== undefined && (levelOf(lines[end]) <= levelOf(lines[i]) || !LEGACY_SUBTITLE.test(next))) break;
       if (!fenced[end] && /^<!-- /.test(lines[end])) break;
       end++;
     }
