@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync, spawnSync } from "child_process";
 import { promises as fs } from "fs";
 import os from "os";
@@ -7,6 +7,8 @@ import { archiveFinishedManualSteps, archiveFinishedTodos } from "@/lib/planning
 import { planInstructions, stripPlanningSections, withPlanningRules } from "@/lib/planning/instructions";
 import { PLANNING_HOOK_SOURCE } from "@/lib/planning/hookSource";
 import { PLANNING_RULES_BLOCK } from "@/lib/planning/rulesBlock";
+import * as config from "@/lib/config";
+import { canonicalProjectDir } from "@/lib/canonicalProjectPath";
 import { listLinkedWorktrees, mainCheckoutOf } from "@/lib/gitWorktree";
 import { manualStepsOnlyInWorktree, todosOnlyInWorktree } from "@/lib/scanner/worktrees";
 import { parseManualStepsMd } from "@/lib/scanner/manualStepsMd";
@@ -75,6 +77,14 @@ describe("withPlanningRules", () => {
   it("ignores headings inside code fences", () => {
     const src = "# P\n\n```\n## TODO\n```\n";
     expect(stripPlanningSections(src).removed).toEqual([]);
+  });
+
+  it("leaves a marked block shown as an example alone", () => {
+    const example = "```markdown\n<!-- planning-rules:v2 start -->\nold\n<!-- planning-rules:v2 end -->\n```";
+    const { text, removed } = withPlanningRules(`# P\n\n${example}\n`);
+    expect(removed).toEqual([]);
+    expect(text).toBe(`# P\n\n${example}\n\n${PLANNING_RULES_BLOCK}\n`);
+    expect(withPlanningRules(text).text).toBe(text);
   });
 
   it("keeps CRLF line endings", () => {
@@ -230,10 +240,34 @@ describe("git worktrees", () => {
     expect(await listLinkedWorktrees(repo)).toEqual([]);
   });
 
+  it("redirects writes from a nested worktree, but not from one scanned as its own project", async () => {
+    // Hand-written .git files: a worktree's points into the main checkout's .git/worktrees.
+    const link = async (name: string, wt: string) => {
+      const meta = path.join(dir, "main", ".git", "worktrees", name);
+      await fs.mkdir(meta, { recursive: true });
+      await fs.mkdir(wt, { recursive: true });
+      await fs.writeFile(path.join(meta, "commondir"), "../..\n");
+      await fs.writeFile(path.join(meta, "gitdir"), `${path.join(wt, ".git")}\n`);
+      await fs.writeFile(path.join(wt, ".git"), `gitdir: ${meta}\n`);
+    };
+    const nested = path.join(dir, "main", ".claude", "worktrees", "n");
+    const top = path.join(dir, "main-feature");
+    await link("n", nested);
+    await link("top", top);
+    vi.spyOn(config, "readConfig").mockResolvedValue({} as never);
+    vi.spyOn(config, "getDevRoots").mockReturnValue([dir]);
+    expect(await canonicalProjectDir(nested)).toBe(path.join(dir, "main"));
+    expect(await canonicalProjectDir(top)).toBe(top);
+    vi.restoreAllMocks();
+  });
+
   it("shows only what the main checkout is missing", () => {
     const todos = parseTodoMd("- [ ] shared\n- [ ] new\n");
     expect(todosOnlyInWorktree(todos, ["shared (2026-01-01: done)"])).toMatchObject({ total: 1, pending: 1 });
     expect(todosOnlyInWorktree(todos, ["shared", "new"])).toBeUndefined();
+    expect(todosOnlyInWorktree(todos, ["shared (archived 2026-01-01: x)", "new \u2014 done 2026-01-01"])).toBeUndefined();
+    // A longer item is a different item, not an archived copy.
+    expect(todosOnlyInWorktree(todos, ["shared docs", "new (beta)"])).toMatchObject({ total: 2 });
     const steps = parseManualStepsMd("## 2026-01-01 10:00 | a | T\n\n- [ ] shared\n- [x] new\n\n---\n");
     expect(manualStepsOnlyInWorktree(steps, ["shared"])).toMatchObject({ totalSteps: 1, completedSteps: 1 });
   });

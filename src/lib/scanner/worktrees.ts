@@ -118,12 +118,16 @@ export async function attachWorktreeOverlays(
   await Promise.all(tasks);
 }
 
+/** The dated note archiving appends: "(2026-03-01: why)", "(archived 2026-…", "— done 2026-…". */
+const ARCHIVE_NOTE =
+  /^\s*[(\u2014\u2013-]\s*(?:(?:archived|completed|done|fixed|obsolete|shipped|superseded)\s+)?\d{4}-\d{2}-\d{2}\b/i;
+
 /**
- * True when `text` is already recorded in the main checkout. Archiving appends
- * a note to an item, so a longer version of the same text counts as a match.
+ * True when `text` is already recorded in the main checkout, as is or with an
+ * archive note after it. Any other longer text is a different item.
  */
 function isRecorded(text: string, known: string[]): boolean {
-  return known.some((k) => k.startsWith(text));
+  return known.some((k) => k === text || (k.startsWith(text) && ARCHIVE_NOTE.test(k.slice(text.length))));
 }
 
 /** Only the worktree's TODO items that the main checkout doesn't have. */

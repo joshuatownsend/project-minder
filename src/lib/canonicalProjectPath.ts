@@ -86,6 +86,12 @@ export async function canonicalProjectDir(cwd: string): Promise<string> {
   }
   if (byName.wasWorktree) return canonical;
 
+  // A worktree sitting directly in a dev root is scanned and shown as a project
+  // of its own. Checkbox clicks send line numbers from its file, so they must
+  // land in that file, not at the same line of the main checkout's copy.
+  const parentDir = path.resolve(path.dirname(canonical)).toLowerCase();
+  if (devRoots.some((root) => path.resolve(root).toLowerCase() === parentDir)) return canonical;
+
   // Most worktrees don't carry the `--claude-worktrees-` name: Claude Code uses
   // `<project>/.claude/worktrees/`, Codex `~/.codex/worktrees/`. Ask git's own
   // files, with the same dev-root boundary as above.

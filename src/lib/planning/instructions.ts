@@ -6,7 +6,7 @@
  * Codex and cloud sessions all read one copy.
  */
 import { dropLines, fencedLines, splitText } from "./markdownLines";
-import { PLANNING_RULES_BLOCK, PLANNING_RULES_BLOCK_RE } from "./rulesBlock";
+import { PLANNING_RULES_BLOCK } from "./rulesBlock";
 
 export type InstructionsLayout =
   | "none" // neither file exists
@@ -52,9 +52,9 @@ export function stripPlanningSections(text: string): {
   const removed: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    if (/^<!-- planning-rules:v\d+ start -->/.test(lines[i])) {
+    if (!fenced[i] && /^<!-- planning-rules:v\d+ start -->/.test(lines[i])) {
       let end = i;
-      while (end < lines.length && !/<!-- planning-rules:v\d+ end -->/.test(lines[end])) end++;
+      while (end < lines.length && (fenced[end] || !/<!-- planning-rules:v\d+ end -->/.test(lines[end]))) end++;
       if (end === lines.length) break; // unclosed: don't guess where it ends
       removed.push(lines.slice(i, end + 1).join("\n"));
       for (let k = i; k <= end; k++) drop.add(k);
@@ -97,9 +97,8 @@ export function stripPlanningSections(text: string): {
 
 /** The file with old planning sections replaced by the current block. */
 export function withPlanningRules(text: string): { text: string; removed: string[] } {
-  const current = text.replace(/\r\n/g, "\n").match(PLANNING_RULES_BLOCK_RE)?.[0];
   const { lines, eol, removed, insertAt } = stripPlanningSections(text);
-  if (current === PLANNING_RULES_BLOCK && removed.length === 1) return { text, removed: [] };
+  if (removed.length === 1 && removed[0] === PLANNING_RULES_BLOCK) return { text, removed: [] };
 
   const block = PLANNING_RULES_BLOCK.split("\n");
   if (insertAt === null) {
