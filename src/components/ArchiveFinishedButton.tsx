@@ -73,13 +73,22 @@ export function ArchiveFinishedButton({
               <li key={i} title={title} style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{title}</li>
             ))}
           </ul>
-          <div style={{ display: "flex", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <button type="button" style={buttonStyle} disabled={busy} onClick={() => void run(false)}>
               Archive
             </button>
-            <button type="button" style={buttonStyle} disabled={busy} onClick={() => setPreview(null)}>
+            <button
+              type="button"
+              style={buttonStyle}
+              disabled={busy}
+              onClick={() => {
+                setPreview(null);
+                setMessage(null);
+              }}
+            >
               Cancel
             </button>
+            {message && <span role="status">{message}</span>}
           </div>
         </>
       ) : (
