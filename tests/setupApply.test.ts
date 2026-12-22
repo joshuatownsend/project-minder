@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
 import { applySetup } from "@/lib/setupApply";
+import * as wsl from "@/lib/wsl";
 import { PLANNING_HOOK_SOURCE, PLANNING_RULES_BLOCK } from "@/lib/setup-content";
 
 let root: string;
@@ -95,6 +96,17 @@ describe("applySetup: hooks", () => {
     const shared = JSON.parse(await read(project, ".claude", "settings.json"));
     expect(shared.hooks.PreToolUse[0].hooks).toEqual([cmd("block-env-edits.mjs")]);
     expect(JSON.parse(await read(project, ".claude", "settings.local.json"))).toEqual({ permissions: {} });
+  });
+
+  it("keeps the old validators of a project inside WSL", async () => {
+    const settings = JSON.stringify({
+      hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "node validate-todo-format.mjs" }] }] },
+    });
+    await fs.writeFile(path.join(project, ".claude", "settings.json"), settings);
+    const spy = vi.spyOn(wsl, "parseWslUncPath").mockReturnValue({ distro: "Ubuntu" });
+    const { hooks } = await applySetup(project, "hooks", { claudeHome }).finally(() => spy.mockRestore());
+    expect(hooks?.retired).toEqual([]);
+    expect(await read(project, ".claude", "settings.json")).toBe(settings);
   });
 
   it("writes nothing when a settings file is invalid", async () => {

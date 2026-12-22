@@ -17,7 +17,7 @@ The **Apply to a Project** panel at the bottom of the Setup page makes these cha
 - **Planning rules** go in the project's `AGENTS.md`, and `CLAUDE.md` imports it. If the project only has a `CLAUDE.md`, its contents move to `AGENTS.md`.
 - Older TODO and Manual Step Logging sections are replaced, not added to. The preview lists what will be removed.
 - If `AGENTS.md` and `CLAUDE.md` say different things, neither is changed. The preview lists the lines to merge first.
-- **Format check** is installed once, in your user Claude settings. It also turns off the older per-project hooks in the project you picked.
+- **Format check** is installed once, in your user Claude settings. It also turns off the older per-project hooks in the project you picked, unless that project is inside WSL. Claude in WSL reads its own settings, so install the check there by hand (see below).
 - Running it again changes nothing if the project is up to date. Changed files are backed up as `.minder-bak`.
 
 To keep a project out of this, add its folder name to `setupExcluded` in `.minder.json`. Apply then refuses to touch it.

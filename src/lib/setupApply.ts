@@ -13,6 +13,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { writeFileAtomic, withFileLock } from "./atomicWrite";
 import { getPrimaryClaudeHome } from "./claudeHome";
+import { parseWslUncPath } from "./wsl";
 import { planInstructions, type InstructionsLayout } from "./planning/instructions";
 import { PLANNING_HOOK_FILENAME, PLANNING_HOOK_SOURCE } from "./planning/hookSource";
 import { HOOKS_SETTINGS_SNIPPET } from "./setup-content";
@@ -175,7 +176,10 @@ async function applyHooks(
   });
 
   const retired: string[] = [];
-  for (const { name, filePath } of projectFiles) {
+  // Claude inside a WSL distro reads that distro's settings, not the ones
+  // written above, so there the project's own hooks are still its only check.
+  const retireFrom = parseWslUncPath(projectPath) ? [] : projectFiles;
+  for (const { name, filePath } of retireFrom) {
     await withFileLock(filePath, async () => {
       const raw = await readOrNull(filePath);
       if (raw === null) return;
