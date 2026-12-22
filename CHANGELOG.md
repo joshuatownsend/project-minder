@@ -9,7 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The Plugins page shows mods: plugins that run their own code inside Claude Code. They carry a badge, have their own filter, and expand to show what their code uses and what it can block or change.
-- The Plugins page also lists plugins it used to miss: those in `~/.claude/skills/`, those synced from claude.ai, and the ones built into Claude Code. Remarks from Claude Code, such as a plugin that isn't loaded because another has the same name, appear when a row is expanded.
+- The Plugins page also lists plugins it used to miss: those in `~/.claude/skills/`, those synced from claude.ai, and the ones built into Claude Code. Remarks from Claude Code, such as a plugin that isn't loaded because another has the same name, appear when a row is expanded, and plugins that are on but skipped are marked `not loaded`.
 - `GET /api/plugins/cli` and `GET /api/plugins/access?id=`, which serve what only the `claude` command knows. `GET /api/plugins` rows gain `origin`, `mod`, `description` and `sourceLabel`.
 
 ### Fixed

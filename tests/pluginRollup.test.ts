@@ -111,6 +111,16 @@ describe("loadPluginRollup", () => {
     expect(rows[0].skillCount).toBe(1);
   });
 
+  it("marks every mod as stopped when disableAllHooks is set", async () => {
+    setupMocks({ plugins: [makePlugin("mod", "/p/mod"), makePlugin("plain")] });
+    const { loadPluginRollup } = await freshRollup();
+    const reader = await import("@/lib/plugins/unregistered");
+    vi.mocked(reader.readModModules).mockResolvedValueOnce(["./register.ts"]);
+    vi.mocked(reader.readUnregisteredPlugins).mockResolvedValueOnce({ rows: [], modsDisabled: true });
+    const rows = await loadPluginRollup();
+    expect(rows.map((r) => r.mod)).toEqual([{ modules: ["./register.ts"], stopped: true }, undefined]);
+  });
+
   it("keeps same-named plugins from different marketplaces apart", async () => {
     const from = (marketplace: string) => ({ provenance: { kind: "marketplace-plugin", marketplace } });
     setupMocks({

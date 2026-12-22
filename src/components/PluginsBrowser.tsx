@@ -345,7 +345,7 @@ function PluginRow({
   ].filter(Boolean);
   const status: PluginStatus = plugin.blocked
     ? "blocked"
-    : row.shadowed || (plugin.enabled && row.mod?.stopped)
+    : plugin.enabled && (row.shadowed || row.mod?.stopped)
     ? "not loaded"
     : plugin.enabled
     ? "enabled"
