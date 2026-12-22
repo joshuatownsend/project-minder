@@ -111,6 +111,24 @@ describe("loadPluginRollup", () => {
     expect(rows[0].skillCount).toBe(1);
   });
 
+  it("keeps same-named plugins from different marketplaces apart", async () => {
+    const from = (marketplace: string) => ({ provenance: { kind: "marketplace-plugin", marketplace } });
+    setupMocks({
+      plugins: [
+        { ...makePlugin("vercel", "/p/a"), marketplace: "one" },
+        { ...makePlugin("vercel", "/p/b"), marketplace: "two" },
+      ],
+      agents: [
+        { ...makeAgent("a1", "vercel"), ...from("one") },
+        { ...makeAgent("a2", "vercel"), ...from("two") },
+        { ...makeAgent("a3", "vercel"), ...from("two") },
+      ],
+    });
+    const { loadPluginRollup } = await freshRollup();
+    const rows = await loadPluginRollup();
+    expect(rows.map((r) => [r.plugin.marketplace, r.agentCount])).toEqual([["one", 1], ["two", 2]]);
+  });
+
   it("sums invocations for agents and skills belonging to the plugin", async () => {
     setupMocks({
       plugins: [makePlugin("clerk", "/home/.claude/plugins/clerk")],

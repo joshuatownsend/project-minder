@@ -66,6 +66,8 @@ describe("readUnregisteredPlugins", () => {
 
   it("reads claude.ai plugins with their source and contents, newest download only", async () => {
     const bucket = claude("plugins", "synced", "org_account");
+    // Listed first, so a reader that ignores generations would keep it.
+    await manifest(path.join(bucket, "notes"), { name: "notes", version: "1.0.0" });
     await manifest(path.join(bucket, "notes~g2"), { name: "notes", version: "2.0.0" });
     await manifest(path.join(bucket, "notes~g10"), { name: "notes", version: "10.0.0" });
     await write(path.join(bucket, "notes~g10.meta.json"), { marketplace_name: "My Uploads" });
