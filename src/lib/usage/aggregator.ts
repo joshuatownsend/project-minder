@@ -1,7 +1,7 @@
 import { streamAllSessions } from "./parser";
 import { classifyTurn } from "./classifier";
 import { computeToolTransitions } from "./toolTransitions";
-import { applyPricing, computeTurnCost, getModelPricing, loadPricing } from "./costCalculator";
+import { computeTurnCost, loadPricing, priceTurn } from "./costCalculator";
 import { groupByBinary, extractBashCommands } from "./shellParser";
 import { groupMcpCalls } from "./mcpParser";
 import { detectOneShotTasks } from "./oneShotDetector";
@@ -219,7 +219,7 @@ export type SessionIntervalSource = (
 export function fileSessionIntervalSource(): SessionIntervalSource {
   return async (visit) => {
     await loadPricing();
-    const costOf = (t: UsageTurn) => applyPricing(getModelPricing(t.model, t.speed), t);
+    const costOf = priceTurn;
     await streamAllSessions(async (sessionId, turns) => {
       const head = turns[0];
       if (!head) return;

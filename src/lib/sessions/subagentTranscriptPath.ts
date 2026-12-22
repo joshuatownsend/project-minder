@@ -53,10 +53,13 @@ import { looksLikeSessionId } from "@/lib/sessionId";
 export function parseSubagentParentSessionId(filePath: string): string | undefined {
   const segments = filePath.split(/[\\/]/);
   // …/<parent>/subagents/<file>
-  const fileIdx = segments.length - 1;
-  if (fileIdx < 2) return undefined;
-  if (segments[fileIdx - 1] !== "subagents") return undefined;
-  const parent = segments[fileIdx - 2];
+  let dirIdx = segments.length - 2;
+  // …/<parent>/subagents/workflows/<run-id>/<file> — agents a Workflow started.
+  if (segments[dirIdx - 1] === "workflows" && segments[dirIdx - 2] === "subagents") {
+    dirIdx -= 2;
+  }
+  if (dirIdx < 1 || segments[dirIdx] !== "subagents") return undefined;
+  const parent = segments[dirIdx - 1];
   // `looksLikeSessionId`, NOT `isValidSessionId` (#483). This is the third
   // question the old shared regex was answering: not "is this safe in a path"
   // and not "id or slug", but "does this segment PLAUSIBLY name a session" —

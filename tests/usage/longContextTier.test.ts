@@ -24,6 +24,8 @@ import { promises as fs } from "fs";
 
 const TIERED_MODEL = "claude-sonnet-4-5-20250929";
 const FLAT_MODEL = "claude-sonnet-5";
+const IN_FLAT = 0.000002;
+const OUT_FLAT = 0.00001;
 
 // Sonnet base rates, per token.
 const IN_BASE = 0.000003;
@@ -131,9 +133,9 @@ describe("#376 — which models publish an above-200k tier offline", () => {
       cacheCreateTokens: 0,
       cacheReadTokens: 0,
     });
-    expect(cost).toBeCloseTo(250_000 * IN_BASE + 1_000 * OUT_BASE, 10);
-    // Explicitly NOT the surcharged figure.
-    expect(cost).not.toBeCloseTo(250_000 * IN_LONG + 1_000 * OUT_LONG, 10);
+    expect(cost).toBeCloseTo(250_000 * IN_FLAT + 1_000 * OUT_FLAT, 10);
+    // Explicitly NOT the surcharged figure (2x input, 1.5x output).
+    expect(cost).not.toBeCloseTo(250_000 * IN_FLAT * 2 + 1_000 * OUT_FLAT * 1.5, 10);
   });
 
   it("an unrecognized Claude id inherits flat rates, not the tiered lineage", async () => {
@@ -144,7 +146,7 @@ describe("#376 — which models publish an above-200k tier offline", () => {
     await loadPricing();
     for (const id of ["", "claude-something-unreleased"]) {
       const pricing = getModelPricing(id);
-      expect(pricing.inputCostPerToken).toBe(IN_BASE);
+      expect(pricing.inputCostPerToken).toBe(IN_FLAT);
       expect(pricing.inputCostPerTokenAbove200k).toBeUndefined();
     }
   });
@@ -304,6 +306,6 @@ describe("#376 — scanner prices per-request tiers, not per-bucket sums", () =>
     const { scanClaudeConversations } = await import("@/lib/scanner/claudeConversations");
     const stats = await scanClaudeConversations("C:\\dev\\tier-z");
 
-    expect(stats?.costEstimate).toBeCloseTo(250_000 * IN_BASE + 1_000 * OUT_BASE, 8);
+    expect(stats?.costEstimate).toBeCloseTo(250_000 * IN_FLAT + 1_000 * OUT_FLAT, 8);
   });
 });

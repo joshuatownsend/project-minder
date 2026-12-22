@@ -5,8 +5,7 @@ import { parseSessionTurns } from "@/lib/usage/parser";
 import type { IndexedTurnTokens } from "@/lib/data/indexedLiveMetrics";
 import {
   loadPricing,
-  getModelPricing,
-  applyPricing,
+  priceTurn,
   getModelMaxContextTokens,
 } from "@/lib/usage/costCalculator";
 
@@ -97,8 +96,7 @@ export async function getLiveSessionMetrics(
 
   for (const turn of turns) {
     if (turn.role !== "assistant") continue;
-    const pricing = getModelPricing(turn.model, turn.speed);
-    totalCostUsd += applyPricing(pricing, turn);
+    totalCostUsd += priceTurn(turn);
     // Use the most recent turn's fill, not the historical peak. Turns are
     // chronological so the last write wins — after a /compact the chip
     // reflects the compacted context rather than the pre-compact high-water mark.
