@@ -1,6 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { ManualStepsInfo, ProjectData, TodoInfo, WorktreeOverlay } from "../types";
+import { ManualStepEntry, ManualStepsInfo, ProjectData, TodoInfo, WorktreeOverlay } from "../types";
 import { listLinkedWorktrees } from "../gitWorktree";
 import { scanTodoArchive, scanTodoMd } from "./todoMd";
 import { scanManualStepsArchive, scanManualStepsMd } from "./manualStepsMd";
@@ -141,13 +141,22 @@ export function todosOnlyInWorktree(
   return { total: items.length, completed, pending: items.length - completed, items };
 }
 
-/** Only the worktree's manual steps that the main checkout doesn't have. */
+const entryKey = (e: ManualStepEntry) => JSON.stringify([e.date, e.featureSlug, e.title]);
+
+/**
+ * Only the worktree's manual steps that the main checkout doesn't have. Steps
+ * are compared within the same entry, since unrelated entries can share wording.
+ */
 export function manualStepsOnlyInWorktree(
   worktree: ManualStepsInfo | undefined,
-  known: string[]
+  known: ManualStepEntry[]
 ): ManualStepsInfo | undefined {
+  const recorded = new Map<string, string[]>();
+  for (const e of known) {
+    recorded.set(entryKey(e), [...(recorded.get(entryKey(e)) ?? []), ...e.steps.map((s) => s.text)]);
+  }
   const entries = (worktree?.entries ?? [])
-    .map((e) => ({ ...e, steps: e.steps.filter((s) => !isRecorded(s.text, known)) }))
+    .map((e) => ({ ...e, steps: e.steps.filter((s) => !isRecorded(s.text, recorded.get(entryKey(e)) ?? [])) }))
     .filter((e) => e.steps.length > 0);
   if (entries.length === 0) return undefined;
   const steps = entries.flatMap((e) => e.steps);
@@ -182,9 +191,7 @@ export async function attachLinkedWorktreeOverlays(projects: ProjectData[]): Pro
         scanManualStepsArchive(project.path),
       ]);
       const knownTodos = [...(project.todos?.items ?? []), ...(todoArchive?.items ?? [])].map((i) => i.text);
-      const knownSteps = [...(project.manualSteps?.entries ?? []), ...(stepArchive?.entries ?? [])]
-        .flatMap((e) => e.steps)
-        .map((s) => s.text);
+      const knownEntries = [...(project.manualSteps?.entries ?? []), ...(stepArchive?.entries ?? [])];
 
       for (const { worktreePath, branch } of worktrees) {
         const [wtTodos, wtSteps] = await Promise.all([
@@ -192,7 +199,7 @@ export async function attachLinkedWorktreeOverlays(projects: ProjectData[]): Pro
           scanManualStepsMd(worktreePath),
         ]);
         const todos = todosOnlyInWorktree(wtTodos, knownTodos);
-        const manualSteps = manualStepsOnlyInWorktree(wtSteps, knownSteps);
+        const manualSteps = manualStepsOnlyInWorktree(wtSteps, knownEntries);
         if (!todos && !manualSteps) continue;
         (project.worktrees ??= []).push({ branch, worktreePath, todos, manualSteps });
       }

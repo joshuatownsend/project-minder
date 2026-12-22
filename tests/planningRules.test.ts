@@ -281,7 +281,10 @@ describe("git worktrees", () => {
     // A longer item is a different item, not an archived copy.
     expect(todosOnlyInWorktree(todos, ["shared docs", "new (beta)"])).toMatchObject({ total: 2 });
     const steps = parseManualStepsMd("## 2026-01-01 10:00 | a | T\n\n- [ ] shared\n- [x] new\n\n---\n");
-    expect(manualStepsOnlyInWorktree(steps, ["shared"])).toMatchObject({ totalSteps: 1, completedSteps: 1 });
+    const known = (header: string) => parseManualStepsMd(`## ${header}\n\n- [x] shared\n\n---\n`).entries;
+    expect(manualStepsOnlyInWorktree(steps, known("2026-01-01 10:00 | a | T"))).toMatchObject({ totalSteps: 1, completedSteps: 1 });
+    // The same wording in an unrelated entry doesn't make a step recorded.
+    expect(manualStepsOnlyInWorktree(steps, known("2025-12-01 10:00 | b | Other"))).toMatchObject({ totalSteps: 2, pendingSteps: 1 });
   });
 });
 
