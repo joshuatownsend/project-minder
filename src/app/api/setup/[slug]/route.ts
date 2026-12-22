@@ -1,8 +1,10 @@
+import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { demoWriteBlock } from "@/lib/demo/demoWriteGuard";
 import { scanAllProjects } from "@/lib/scanner";
 import { getCachedScan, setCachedScan } from "@/lib/cache";
 import { applySetup, ApplyAction } from "@/lib/setupApply";
+import { readConfig } from "@/lib/config";
 import { wslGuardResponse } from "@/lib/wslRouteGuard";
 
 async function findProjectPath(slug: string): Promise<string | null> {
@@ -34,11 +36,20 @@ export async function POST(
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { action } = (body ?? {}) as { action?: unknown };
-  if (action !== "claude-md" && action !== "hooks" && action !== "both") {
+  const { action, dryRun } = (body ?? {}) as { action?: unknown; dryRun?: unknown };
+  if (action !== "instructions" && action !== "hooks" && action !== "both") {
     return NextResponse.json(
-      { error: 'action must be "claude-md", "hooks", or "both"' },
+      { error: 'action must be "instructions", "hooks", or "both"' },
       { status: 400 }
+    );
+  }
+
+  const { setupExcluded = [] } = await readConfig();
+  const dirName = path.basename(projectPath).toLowerCase();
+  if (setupExcluded.some((name) => name.toLowerCase() === dirName)) {
+    return NextResponse.json(
+      { error: "This project is on the setupExcluded list in .minder.json, so nothing was changed." },
+      { status: 409 }
     );
   }
 
@@ -47,7 +58,7 @@ export async function POST(
     const wslResp = await wslGuardResponse(projectPath);
     if (wslResp) return wslResp;
 
-    const result = await applySetup(projectPath, action as ApplyAction);
+    const result = await applySetup(projectPath, action as ApplyAction, { dryRun: dryRun === true });
     return NextResponse.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";

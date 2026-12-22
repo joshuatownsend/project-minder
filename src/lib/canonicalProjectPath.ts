@@ -3,6 +3,7 @@ import { WORKTREE_SEP } from "./scanner/worktreeCheck";
 import { isInside } from "./template/pathSafety";
 import { getDevRoots, readConfig } from "./config";
 import { checkWslRoot, parseWslUncPath, WslUnavailableError } from "./wsl";
+import { mainCheckoutOf } from "./gitWorktree";
 
 export interface CanonicalResolution {
   /** Canonical main-tree project directory. */
@@ -19,8 +20,8 @@ export interface CanonicalResolution {
 /**
  * Resolve any project-ish path to its canonical main-tree project directory.
  *
- * Claude Code worktree dirs are named `{parent}--claude-worktrees-{branchHint}`
- * and live as siblings of the parent inside a dev root. Planning files
+ * Handles worktree dirs named `{parent}--claude-worktrees-{branchHint}` that sit
+ * beside the parent inside a dev root (`canonicalProjectDir` covers the rest). Planning files
  * (TODO/MANUAL_STEPS/INSIGHTS/BOARD) are project-scoped, so every writer must
  * target the parent, never the worktree checkout — otherwise planning fragments
  * into N divergent copies that are invisible until merge.
@@ -73,7 +74,8 @@ export function resolveCanonicalProjectPath(
  */
 export async function canonicalProjectDir(cwd: string): Promise<string> {
   const devRoots = getDevRoots(await readConfig());
-  const canonical = resolveCanonicalProjectPath(cwd, devRoots).canonicalPath;
+  const byName = resolveCanonicalProjectPath(cwd, devRoots);
+  const canonical = byName.canonicalPath;
   // Never-wake preflight for every planning writer (board / manual-steps /
   // todo / board-delegation funnel through here before any fs call): writing
   // to a stopped WSL distro's \\wsl.localhost path would auto-start its VM.
@@ -81,6 +83,15 @@ export async function canonicalProjectDir(cwd: string): Promise<string> {
   if (parseWslUncPath(canonical)) {
     const check = await checkWslRoot(canonical);
     if (check && !check.ok) throw new WslUnavailableError(check);
+  }
+  if (byName.wasWorktree) return canonical;
+
+  // Most worktrees don't carry the `--claude-worktrees-` name: Claude Code uses
+  // `<project>/.claude/worktrees/`, Codex `~/.codex/worktrees/`. Ask git's own
+  // files, with the same dev-root boundary as above.
+  const main = await mainCheckoutOf(canonical);
+  if (main && devRoots.some((root) => isInside(path.resolve(main), path.resolve(root)))) {
+    return path.resolve(main);
   }
   return canonical;
 }

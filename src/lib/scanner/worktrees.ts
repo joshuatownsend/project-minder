@@ -1,8 +1,9 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { ProjectData, WorktreeOverlay } from "../types";
-import { scanTodoMd } from "./todoMd";
-import { scanManualStepsMd } from "./manualStepsMd";
+import { ManualStepsInfo, ProjectData, TodoInfo, WorktreeOverlay } from "../types";
+import { listLinkedWorktrees } from "../gitWorktree";
+import { scanTodoArchive, scanTodoMd } from "./todoMd";
+import { scanManualStepsArchive, scanManualStepsMd } from "./manualStepsMd";
 import { scanInsightsMd } from "./insightsMd";
 
 export { WORKTREE_SEP, isWorktreeEncodedDir } from "./worktreeCheck";
@@ -115,4 +116,82 @@ export async function attachWorktreeOverlays(
   });
 
   await Promise.all(tasks);
+}
+
+/**
+ * True when `text` is already recorded in the main checkout. Archiving appends
+ * a note to an item, so a longer version of the same text counts as a match.
+ */
+function isRecorded(text: string, known: string[]): boolean {
+  return known.some((k) => k.startsWith(text));
+}
+
+/** Only the worktree's TODO items that the main checkout doesn't have. */
+export function todosOnlyInWorktree(
+  worktree: TodoInfo | undefined,
+  known: string[]
+): TodoInfo | undefined {
+  const items = (worktree?.items ?? []).filter((i) => !isRecorded(i.text, known));
+  if (items.length === 0) return undefined;
+  const completed = items.filter((i) => i.completed).length;
+  return { total: items.length, completed, pending: items.length - completed, items };
+}
+
+/** Only the worktree's manual steps that the main checkout doesn't have. */
+export function manualStepsOnlyInWorktree(
+  worktree: ManualStepsInfo | undefined,
+  known: string[]
+): ManualStepsInfo | undefined {
+  const entries = (worktree?.entries ?? [])
+    .map((e) => ({ ...e, steps: e.steps.filter((s) => !isRecorded(s.text, known)) }))
+    .filter((e) => e.steps.length > 0);
+  if (entries.length === 0) return undefined;
+  const steps = entries.flatMap((e) => e.steps);
+  const completedSteps = steps.filter((s) => s.completed).length;
+  return {
+    entries,
+    totalSteps: steps.length,
+    completedSteps,
+    pendingSteps: steps.length - completedSteps,
+  };
+}
+
+/**
+ * Attach overlays for worktrees registered with git, wherever they live.
+ *
+ * A worktree is a full checkout, so its planning files are mostly old copies of
+ * the main ones. Showing those would count the same work again, so an overlay
+ * holds only what the main checkout is missing, and is skipped if that is
+ * nothing. Insights are left out for the same reason.
+ */
+export async function attachLinkedWorktreeOverlays(projects: ProjectData[]): Promise<void> {
+  await Promise.all(
+    projects.map(async (project) => {
+      const attached = new Set((project.worktrees ?? []).map((w) => path.resolve(w.worktreePath)));
+      const worktrees = (await listLinkedWorktrees(project.path)).filter(
+        (w) => !attached.has(path.resolve(w.worktreePath))
+      );
+      if (worktrees.length === 0) return;
+
+      const [todoArchive, stepArchive] = await Promise.all([
+        scanTodoArchive(project.path),
+        scanManualStepsArchive(project.path),
+      ]);
+      const knownTodos = [...(project.todos?.items ?? []), ...(todoArchive?.items ?? [])].map((i) => i.text);
+      const knownSteps = [...(project.manualSteps?.entries ?? []), ...(stepArchive?.entries ?? [])]
+        .flatMap((e) => e.steps)
+        .map((s) => s.text);
+
+      for (const { worktreePath, branch } of worktrees) {
+        const [wtTodos, wtSteps] = await Promise.all([
+          scanTodoMd(worktreePath),
+          scanManualStepsMd(worktreePath),
+        ]);
+        const todos = todosOnlyInWorktree(wtTodos, knownTodos);
+        const manualSteps = manualStepsOnlyInWorktree(wtSteps, knownSteps);
+        if (!todos && !manualSteps) continue;
+        (project.worktrees ??= []).push({ branch, worktreePath, todos, manualSteps });
+      }
+    })
+  );
 }

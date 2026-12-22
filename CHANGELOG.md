@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Archive finished** button on a project's TODOs and Manual Steps tabs. It previews what will move, then moves finished work and its details to the archive file.
+- `setupExcluded` in `.minder.json`: folder names the Setup page must never change.
+
+### Changed
+
+- The Setup page recommends one new set of planning rules, kept in `AGENTS.md` and imported by `CLAUDE.md`. Agents may check off, correct and archive items without asking, and must try a step themselves before logging it as manual.
+- Setup's Apply shows a preview, and replaces older rules instead of adding a second, contradictory copy.
+- `POST /api/setup/[slug]` takes `action: "instructions" | "hooks" | "both"` and `dryRun`. `"claude-md"` is gone.
+- One format check in the user's Claude settings replaces the two per-project hooks. It acts only in projects with the new rules, and rejects only problems the edit introduces.
+
+### Fixed
+
+- The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
+- Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.
+
 ## [1.16.22] - 2026-10-16
 
 *A follow-up to 1.16.21's Sessions page work. The list now sends only the start of each session's prompts, which is all a row shows: the first prompts, the largest remaining part of the response, drop from about 6.7 to 2.7 million characters on a real 13,500-session index. Search still matches the whole stored prompt, and a match past the cut shows an excerpt around it.*

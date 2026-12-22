@@ -4,16 +4,17 @@ import { useState, useEffect } from "react";
 import { Check, ChevronDown, Loader2 } from "lucide-react";
 import { CodeBlock } from "@/components/ui/code-block";
 import {
-  CLAUDE_MD_TODO_BLOCK,
-  CLAUDE_MD_MANUAL_STEPS_BLOCK,
   HOOKS_SETTINGS_SNIPPET,
-  HOOKS_VALIDATE_TODO,
-  HOOKS_VALIDATE_MANUAL_STEPS,
+  PLANNING_HOOK_FILENAME,
+  PLANNING_HOOK_SOURCE,
+  PLANNING_RULES_BLOCK,
   TRACKED_FILES,
   TRACKED_FILES_NOTE_PARAGRAPHS,
 } from "@/lib/setup-content";
 import type { ApplyAction, ApplyResult, ApplyStatus } from "@/lib/setupApply";
 import { useProjects } from "@/hooks/useProjects";
+
+const inlineCode = { fontFamily: "var(--font-mono)", fontSize: "0.78rem" };
 
 function SectionHeader({ label }: { label: string }) {
   return (
@@ -92,7 +93,7 @@ export function SetupGuide() {
           Project Minder reads <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem", color: "var(--accent)" }}>TODO.md</code>,{" "}
           <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem", color: "var(--accent)" }}>MANUAL_STEPS.md</code>, and{" "}
           <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem", color: "var(--accent)" }}>INSIGHTS.md</code>{" "}
-          from each project. Use the instructions below to configure Claude Code in your projects to generate and maintain these files.
+          from each project. Use the instructions below to configure your agents to generate and maintain these files.
         </p>
       </div>
 
@@ -113,7 +114,7 @@ export function SetupGuide() {
             },
             {
               file: "MANUAL_STEPS.md",
-              desc: "Developer actions Claude can't perform itself (migrations, env vars, external setup). Tracked cross-project in the Steps dashboard.",
+              desc: "Steps that truly need you, such as sign-ins, payments and approvals. Tracked cross-project in the Steps dashboard.",
             },
             {
               file: "INSIGHTS.md",
@@ -149,27 +150,13 @@ export function SetupGuide() {
         </div>
       </div>
 
-      {/* Step 1: CLAUDE.md instructions (always required) */}
+      {/* Step 1: instructions (always required) */}
       <div style={{ marginBottom: "36px" }}>
-        <SectionHeader label="Step 1 — CLAUDE.md Instructions (required)" />
+        <SectionHeader label="Step 1 — Planning Rules (required)" />
         <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", lineHeight: 1.6, marginBottom: "20px" }}>
-          Add these blocks to your project&rsquo;s{" "}
-          <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>CLAUDE.md</code>. Claude reads this file at the start of each session — these instructions tell it <em>when</em> to write to these files and <em>what format</em> to use.
+          Put this block in your project&rsquo;s <code style={inlineCode}>AGENTS.md</code>, and make <code style={inlineCode}>CLAUDE.md</code> import it with a line that says <code style={inlineCode}>@AGENTS.md</code>. Claude, Codex and cloud sessions then all read one copy. The rules let agents check off, correct and archive items as they work, and ask them to try a step themselves before logging it for you.
         </p>
-        <StepLabel n={1}>
-          Add the TODO rules to your <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>CLAUDE.md</code>
-        </StepLabel>
-        <CodeBlock
-          code={CLAUDE_MD_TODO_BLOCK}
-          filename="CLAUDE.md — TODO section"
-        />
-        <StepLabel n={2}>
-          Add the Manual Steps rules to your <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>CLAUDE.md</code>
-        </StepLabel>
-        <CodeBlock
-          code={CLAUDE_MD_MANUAL_STEPS_BLOCK}
-          filename="CLAUDE.md — Manual Steps section"
-        />
+        <CodeBlock code={PLANNING_RULES_BLOCK} filename="AGENTS.md" />
         <div
           style={{
             background: "var(--bg-surface)",
@@ -181,8 +168,8 @@ export function SetupGuide() {
             lineHeight: 1.5,
           }}
         >
-          <strong style={{ color: "var(--text-secondary)", fontWeight: 600 }}>This is sufficient for most projects.</strong>{" "}
-          The instructions are advisory — Claude follows them when writing these files. If you want guaranteed format compliance that blocks malformed writes before they touch disk, continue to Step 2.
+          <strong style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Replacing older rules?</strong>{" "}
+          Remove any earlier TODO and Manual Step Logging sections. The old &ldquo;append only&rdquo; wording stops agents from checking off finished work. Apply, at the bottom of this page, does this for you.
         </div>
       </div>
 
@@ -282,42 +269,24 @@ export function SetupGuide() {
         </div>
       </div>
 
-      {/* Step 2: Hooks (optional, additive) */}
+      {/* Step 2: Hook (optional, additive) */}
       <div style={{ marginBottom: "36px" }}>
-        <SectionHeader label="Step 2 — Claude Code Hooks (optional)" />
+        <SectionHeader label="Step 2 — Format Check (optional)" />
         <p style={{ fontSize: "0.82rem", color: "var(--text-secondary)", lineHeight: 1.6, marginBottom: "20px" }}>
-          Claude Code&rsquo;s <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>PreToolUse</code> hooks intercept every{" "}
-          <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>Write</code> and{" "}
-          <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>Edit</code>{" "}
-          call. If Claude tries to write a malformed entry, the hook blocks the write and returns an error — nothing touches disk. These complement the CLAUDE.md instructions; they don&rsquo;t replace them.
+          A Claude Code hook that rejects an edit if it adds a malformed item to one of the planning files. Install it once for your user account. It acts only in projects that have the Step 1 rules, ignores problems that were already in the file, and never skips a permission prompt.
         </p>
         <StepLabel n={1}>
-          Create the hooks directory in your project: <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>mkdir -p .claude/hooks</code>
+          Save the script in your user <code style={inlineCode}>.claude/hooks</code> folder
         </StepLabel>
+        <CodeBlock
+          code={PLANNING_HOOK_SOURCE}
+          filename={`~/.claude/hooks/${PLANNING_HOOK_FILENAME}`}
+          language="javascript"
+        />
         <StepLabel n={2}>
-          Merge the hook config into <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.78rem" }}>.claude/settings.local.json</code> (create the file if it doesn&rsquo;t exist)
+          Merge this into your user <code style={inlineCode}>~/.claude/settings.json</code>
         </StepLabel>
-        <CodeBlock
-          code={HOOKS_SETTINGS_SNIPPET}
-          filename=".claude/settings.local.json"
-          language="json"
-        />
-        <StepLabel n={3}>
-          Create the TODO.md validation script
-        </StepLabel>
-        <CodeBlock
-          code={HOOKS_VALIDATE_TODO}
-          filename=".claude/hooks/validate-todo-format.mjs"
-          language="javascript"
-        />
-        <StepLabel n={4}>
-          Create the MANUAL_STEPS.md validation script
-        </StepLabel>
-        <CodeBlock
-          code={HOOKS_VALIDATE_MANUAL_STEPS}
-          filename=".claude/hooks/validate-manual-steps.mjs"
-          language="javascript"
-        />
+        <CodeBlock code={HOOKS_SETTINGS_SNIPPET} filename="~/.claude/settings.json" language="json" />
         <div
           style={{
             background: "var(--bg-surface)",
@@ -329,7 +298,8 @@ export function SetupGuide() {
             lineHeight: 1.5,
           }}
         >
-          <strong style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Note:</strong> <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.74rem" }}>settings.local.json</code> is per-machine. Add it to your <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.74rem" }}>.gitignore</code> if your project has a shared <code style={{ fontFamily: "var(--font-mono)", fontSize: "0.74rem" }}>settings.json</code>, or commit it if the hooks should apply to all contributors.
+          <strong style={{ color: "var(--text-secondary)", fontWeight: 600 }}>Using Codex, or want a commit check?</strong>{" "}
+          The same script checks whole files from the command line: <code style={inlineCode}>node planning-files-check.mjs --check</code>. It exits with an error if it finds a problem.
         </div>
       </div>
 
@@ -414,7 +384,7 @@ export function SetupGuide() {
             </div>
             <ul style={{ margin: 0, padding: 0, listStyle: "none" }}>
               {[
-                ["## YYYY-MM-DD [HH:MM] | slug | title", "entry header (required)"],
+                ["## YYYY-MM-DD HH:MM | slug | title", "entry header (required)"],
                 ["- [ ] step text", "pending step"],
                 ["- [x] step text", "completed step"],
                 ["  detail line", "indented detail beneath a step"],
@@ -478,11 +448,84 @@ const resultRowStyle = {
   fontSize: "0.76rem",
 } as const;
 
-function statusIcon(status: ApplyStatus) {
-  return status === "applied" ? (
-    <span style={{ color: "var(--accent)", fontSize: "0.72rem", fontWeight: 600 }}>✓ applied</span>
-  ) : (
-    <span style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}>already present</span>
+function StatusRow({ label, status, dryRun }: { label: string; status: ApplyStatus; dryRun: boolean }) {
+  return (
+    <div style={resultRowStyle}>
+      <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>{label}</span>
+      {status === "applied" ? (
+        <span style={{ color: "var(--accent)", fontSize: "0.72rem", fontWeight: 600 }}>
+          {dryRun ? "will change" : "✓ updated"}
+        </span>
+      ) : (
+        <span style={{ color: "var(--text-muted)", fontSize: "0.72rem" }}>up to date</span>
+      )}
+    </div>
+  );
+}
+
+const noteStyle = { fontSize: "0.74rem", color: "var(--text-muted)", lineHeight: 1.5, margin: "4px 0 0" } as const;
+const excerptStyle = {
+  maxHeight: "260px",
+  overflow: "auto",
+  whiteSpace: "pre-wrap",
+  fontFamily: "var(--font-mono)",
+  fontSize: "0.7rem",
+  color: "var(--text-secondary)",
+  background: "var(--bg-base)",
+  border: "1px solid var(--border-subtle)",
+  borderRadius: "var(--radius)",
+  padding: "8px 10px",
+} as const;
+
+function ApplyOutcome({ result }: { result: ApplyResult }) {
+  const { instructions, hooks, dryRun } = result;
+  return (
+    <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "6px" }}>
+      {instructions?.needsMerge && (
+        <>
+          <p style={{ ...noteStyle, color: "var(--text-secondary)" }}>
+            AGENTS.md and CLAUDE.md say different things, so neither was changed. Merge them first: move
+            everything into AGENTS.md and leave <code>@AGENTS.md</code> in CLAUDE.md. These lines are only in AGENTS.md:
+          </p>
+          <pre style={excerptStyle}>{instructions.onlyInAgents.join("\n")}</pre>
+        </>
+      )}
+      {instructions && !instructions.needsMerge && (
+        <>
+          <StatusRow label="AGENTS.md" status={instructions.agents} dryRun={dryRun} />
+          <StatusRow label="CLAUDE.md" status={instructions.claude} dryRun={dryRun} />
+          {(instructions.layout === "claude-only" || instructions.layout === "copy") && (
+            <p style={noteStyle}>
+              The contents of CLAUDE.md {dryRun ? "will move" : "moved"} to AGENTS.md, and CLAUDE.md {dryRun ? "will import" : "now imports"} it.
+            </p>
+          )}
+          {instructions.removed.length > 0 && (
+            <details>
+              <summary style={{ ...noteStyle, cursor: "pointer" }}>
+                Older rules {dryRun ? "to be removed" : "removed"} ({instructions.removed.length})
+              </summary>
+              <pre style={excerptStyle}>{instructions.removed.join("\n\n")}</pre>
+            </details>
+          )}
+        </>
+      )}
+      {hooks && (
+        <>
+          <StatusRow label={`~/.claude/hooks/${PLANNING_HOOK_FILENAME}`} status={hooks.script} dryRun={dryRun} />
+          <StatusRow label="~/.claude/settings.json" status={hooks.settings} dryRun={dryRun} />
+          {hooks.retired.length > 0 && (
+            <p style={noteStyle}>
+              Older project hooks {dryRun ? "to be turned off" : "turned off"}: {hooks.retired.join(", ")}
+            </p>
+          )}
+        </>
+      )}
+      {!dryRun && !instructions?.needsMerge && (
+        <p style={noteStyle}>
+          Previous versions are saved beside each file as <code>.minder-bak</code>.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -503,9 +546,9 @@ function ApplyPanel() {
     setSelectedSlug(projects[0].slug);
   }, [selectedSlug, projects.length]);
 
-  async function handleApply() {
+  async function handleApply(dryRun: boolean) {
     if (!selectedSlug) return;
-    const action: ApplyAction = applyStep1 && applyStep2 ? "both" : applyStep1 ? "claude-md" : "hooks";
+    const action: ApplyAction = applyStep1 && applyStep2 ? "both" : applyStep1 ? "instructions" : "hooks";
     setApplying(true);
     setResult(null);
     setError(null);
@@ -513,7 +556,7 @@ function ApplyPanel() {
       const res = await fetch(`/api/setup/${selectedSlug}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, dryRun }),
       });
       const json = await res.json() as ApplyResult & { error?: string };
       if (!res.ok) {
@@ -528,6 +571,9 @@ function ApplyPanel() {
     }
   }
 
+  // Apply is offered only for a preview of the current selection; changing the
+  // selection clears the preview.
+  const previewed = result?.dryRun === true && (!result.instructions?.needsMerge || !!result.hooks);
   const canApply = selectedSlug && (applyStep1 || applyStep2) && !applying;
 
   return (
@@ -593,17 +639,17 @@ function ApplyPanel() {
 
       <div style={{ marginBottom: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
         <label style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <input type="checkbox" checked={applyStep1} onChange={(e) => setApplyStep1(e.target.checked)} style={checkboxStyle} />
-          <span style={checkboxLabelStyle}>Step 1 — CLAUDE.md instructions</span>
+          <input type="checkbox" checked={applyStep1} onChange={(e) => { setApplyStep1(e.target.checked); setResult(null); }} style={checkboxStyle} />
+          <span style={checkboxLabelStyle}>Step 1 — Planning rules</span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <input type="checkbox" checked={applyStep2} onChange={(e) => setApplyStep2(e.target.checked)} style={checkboxStyle} />
-          <span style={checkboxLabelStyle}>Step 2 — Claude Code hooks</span>
+          <input type="checkbox" checked={applyStep2} onChange={(e) => { setApplyStep2(e.target.checked); setResult(null); }} style={checkboxStyle} />
+          <span style={checkboxLabelStyle}>Step 2 — Format check (for your user account; also turns off this project’s older hooks)</span>
         </label>
       </div>
 
       <button
-        onClick={handleApply}
+        onClick={() => void handleApply(!previewed)}
         disabled={!canApply}
         style={{
           padding: "6px 16px",
@@ -622,44 +668,10 @@ function ApplyPanel() {
         }}
       >
         {applying ? <Loader2 size={12} style={{ animation: "spin 1s linear infinite" }} /> : <Check size={12} />}
-        {applying ? "Applying…" : "Apply"}
+        {applying ? "Working…" : previewed ? "Apply" : "Preview changes"}
       </button>
 
-      {result && (
-        <div style={{ marginTop: "16px", display: "flex", flexDirection: "column", gap: "6px" }}>
-          {result.claudeMd && (
-            <>
-              <div style={resultRowStyle}>
-                <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>CLAUDE.md — TODO block</span>
-                {statusIcon(result.claudeMd.todo)}
-              </div>
-              <div style={resultRowStyle}>
-                <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>CLAUDE.md — Manual Steps block</span>
-                {statusIcon(result.claudeMd.manualSteps)}
-              </div>
-            </>
-          )}
-          {result.hooks && (
-            <>
-              <div style={resultRowStyle}>
-                <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>.claude/settings.local.json</span>
-                {statusIcon(result.hooks.settingsJson)}
-              </div>
-              <div style={resultRowStyle}>
-                <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>validate-todo-format.mjs</span>
-                {statusIcon(result.hooks.validateTodo)}
-              </div>
-              <div style={resultRowStyle}>
-                <span style={{ color: "var(--text-secondary)", fontFamily: "var(--font-mono)" }}>validate-manual-steps.mjs</span>
-                {statusIcon(result.hooks.validateManualSteps)}
-              </div>
-            </>
-          )}
-          <p style={{ fontSize: "0.72rem", color: "var(--text-muted)", marginTop: "4px" }}>
-            Originals backed up as <code style={{ fontFamily: "var(--font-mono)" }}>.minder-bak</code> where applicable.
-          </p>
-        </div>
-      )}
+      {result && <ApplyOutcome result={result} />}
 
       {error && (
         <p style={{ marginTop: "12px", fontSize: "0.76rem", color: "var(--destructive, #f87171)" }}>
