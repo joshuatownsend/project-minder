@@ -27,6 +27,8 @@ export interface InstructionsPlan {
   onlyInAgents: string[];
 }
 
+const START = /^<!-- planning-rules:v\d+ start -->/;
+const END = /<!-- planning-rules:v\d+ end -->/;
 const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
 const NUMBERING = /^\d+(?:\.\d+)*[.)]?\s+/;
 const LEGACY_TITLE = /^(?:TODO(?: policy| list| rules)?|manual steps? logging(?: \(add this block to your \w+\.md\))?)$/i;
@@ -52,10 +54,11 @@ export function stripPlanningSections(text: string): {
   const removed: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    if (!fenced[i] && /^<!-- planning-rules:v\d+ start -->/.test(lines[i])) {
-      let end = i;
-      while (end < lines.length && (fenced[end] || !/<!-- planning-rules:v\d+ end -->/.test(lines[end]))) end++;
-      if (end === lines.length) break; // unclosed: don't guess where it ends
+    if (!fenced[i] && START.test(lines[i])) {
+      let end = i + 1;
+      while (end < lines.length && (fenced[end] || !(START.test(lines[end]) || END.test(lines[end])))) end++;
+      // Unclosed, or another block starts first: don't guess where this one ends.
+      if (end === lines.length || !END.test(lines[end])) continue;
       removed.push(lines.slice(i, end + 1).join("\n"));
       for (let k = i; k <= end; k++) drop.add(k);
       i = end;

@@ -284,3 +284,22 @@ describe("git worktrees", () => {
     expect(manualStepsOnlyInWorktree(steps, ["shared"])).toMatchObject({ totalSteps: 1, completedSteps: 1 });
   });
 });
+
+describe("a planning block that was never closed", () => {
+  const broken = "# App\n\n<!-- planning-rules:v3 start -->\n## Planning files\n\n## Deployment\n\nDeploy from main.\n";
+
+  it("keeps the instructions after it, however often the rules are applied", () => {
+    const once = withPlanningRules(broken).text;
+    expect(once).toContain("Deploy from main.");
+    expect(once).toContain(PLANNING_RULES_BLOCK);
+    expect(withPlanningRules(once)).toEqual({ text: once, removed: [] });
+  });
+
+  it("still replaces a complete older block that follows it", () => {
+    const old = "<!-- planning-rules:v2 start -->\nold rule\n<!-- planning-rules:v2 end -->\n";
+    const { text } = withPlanningRules(broken + "\n" + old);
+    expect(text).toContain("Deploy from main.");
+    expect(text).toContain(PLANNING_RULES_BLOCK);
+    expect(text).not.toContain("old rule");
+  });
+});

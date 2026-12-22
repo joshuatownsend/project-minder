@@ -9,10 +9,6 @@ export const PLANNING_RULES_VERSION = 3;
 
 export const PLANNING_RULES_START_RE = /<!-- planning-rules:v\d+ start -->/;
 
-/** Any version of the marked block, markers included. */
-export const PLANNING_RULES_BLOCK_RE =
-  /<!-- planning-rules:v\d+ start -->[\s\S]*?<!-- planning-rules:v\d+ end -->/;
-
 export const PLANNING_RULES_BLOCK = `<!-- planning-rules:v${PLANNING_RULES_VERSION} start -->
 ## Planning files: TODO.md and MANUAL_STEPS.md
 

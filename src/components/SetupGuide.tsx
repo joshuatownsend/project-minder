@@ -576,8 +576,8 @@ function ApplyPanel() {
     }
   }
 
-  // Apply is offered only for a preview of the current selection; changing the
-  // selection clears the preview.
+  // Apply is offered only for a preview of the current selection: changing the
+  // selection clears the preview, and it can't change while a request is running.
   const previewed = result?.dryRun === true && (!result.instructions?.needsMerge || !!result.hooks);
   const canApply = selectedSlug && (applyStep1 || applyStep2) && !applying;
 
@@ -609,6 +609,7 @@ function ApplyPanel() {
           <select
             id="apply-project-select"
             value={selectedSlug}
+            disabled={applying}
             onChange={(e) => { setSelectedSlug(e.target.value); setResult(null); setError(null); }}
             style={{
               appearance: "none",
@@ -644,11 +645,11 @@ function ApplyPanel() {
 
       <div style={{ marginBottom: "16px", display: "flex", flexDirection: "column", gap: "8px" }}>
         <label style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <input type="checkbox" checked={applyStep1} onChange={(e) => { setApplyStep1(e.target.checked); setResult(null); }} style={checkboxStyle} />
+          <input type="checkbox" checked={applyStep1} disabled={applying} onChange={(e) => { setApplyStep1(e.target.checked); setResult(null); }} style={checkboxStyle} />
           <span style={checkboxLabelStyle}>Step 1 — Planning rules</span>
         </label>
         <label style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <input type="checkbox" checked={applyStep2} onChange={(e) => { setApplyStep2(e.target.checked); setResult(null); }} style={checkboxStyle} />
+          <input type="checkbox" checked={applyStep2} disabled={applying} onChange={(e) => { setApplyStep2(e.target.checked); setResult(null); }} style={checkboxStyle} />
           <span style={checkboxLabelStyle}>Step 2 — Format check (for your user account; also turns off this project’s older hooks)</span>
         </label>
       </div>
