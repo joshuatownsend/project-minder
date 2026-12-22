@@ -6,8 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The Plugins page shows mods: plugins that run their own code inside Claude Code. They carry a badge, have their own filter, and expand to show what their code uses and what it can block or change.
+- The Plugins page also lists plugins it used to miss: those in `~/.claude/skills/`, those synced from claude.ai, and the ones built into Claude Code. Remarks from Claude Code, such as a plugin that isn't loaded because another has the same name, appear when a row is expanded.
+- `GET /api/plugins/cli` and `GET /api/plugins/access?id=`, which serve what only the `claude` command knows. `GET /api/plugins` rows gain `origin`, `mod`, `description` and `sourceLabel`.
+
 ### Fixed
 
+- Two plugins with the same name from different marketplaces no longer share agent, skill and invocation counts on the Plugins page.
 - Costs now include advisor calls. Claude Code records them apart from the turn's own token counts, so Minder left them out entirely. Each call is priced at the advisor model's rates and added to the turn that made it, in both storage backends. By-model breakdowns show it under the model that made the call, and token totals still leave advisor tokens out.
 - Agents started by a Workflow are indexed and counted. Their transcripts sit one folder deeper than other subagents' (`subagents/workflows/<run>/`), where neither backend looked.
 - Haiku 5.5 prompts over 100,000 tokens are priced at the higher long-prompt rate.

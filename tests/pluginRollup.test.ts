@@ -5,6 +5,10 @@ vi.mock("@/lib/userConfigCache", () => ({ getUserConfig: vi.fn() }));
 vi.mock("@/lib/indexer/catalog", () => ({ loadCatalog: vi.fn() }));
 vi.mock("@/lib/data/index", () => ({ getAgentUsage: vi.fn(), getSkillUsage: vi.fn() }));
 vi.mock("@/lib/scanner/pluginMcp", () => ({ readPluginScopeMcp: vi.fn() }));
+vi.mock("@/lib/plugins/unregistered", () => ({
+  readUnregisteredPlugins: vi.fn(async () => ({ rows: [], modsDisabled: false })),
+  readModModules: vi.fn(async () => []),
+}));
 
 import { getUserConfig } from "@/lib/userConfigCache";
 import { loadCatalog } from "@/lib/indexer/catalog";
