@@ -203,6 +203,24 @@ export async function resolveSessionJsonl(
         } catch {
           // Not here — keep walking.
         }
+        // Workflow agents sit one run folder deeper.
+        const workflowsDir = path.resolve(root, dir, sessionDir, "subagents", "workflows");
+        let runs: string[];
+        try {
+          runs = await fs.readdir(workflowsDir);
+        } catch {
+          continue; // The common case: this session ran no workflow.
+        }
+        for (const run of runs) {
+          const nested = path.resolve(workflowsDir, run, `${sessionId}.jsonl`);
+          if (!nested.startsWith(root + path.sep)) continue;
+          try {
+            await fs.access(nested);
+            return { filePath: nested, projectDirName: dir };
+          } catch {
+            // Not here — keep walking.
+          }
+        }
       }
     }
   }

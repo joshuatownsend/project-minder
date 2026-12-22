@@ -9,6 +9,16 @@ export interface ToolCall {
   invocationSource?: string;
 }
 
+/** One call to the advisor model, from `message.usage.iterations`. */
+export interface AdvisorUsage {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheCreateTokens: number;
+  cacheCreate1hTokens?: number;
+  cacheReadTokens: number;
+}
+
 export interface UsageTurn {
   timestamp: string;
   sessionId: string;
@@ -51,6 +61,14 @@ export interface UsageTurn {
    * "unknown", never "standard".
    */
   speed?: string;
+  /**
+   * Advisor calls made inside this turn. Their tokens are NOT part of the
+   * turn's own counts, and are deliberately kept separate from them: an advisor
+   * call has its own model and context window, so adding a 300k-token advisor
+   * prompt here would distort context fill and cache-hit ratios. Cost only —
+   * see `priceTurn`.
+   */
+  advisorUsage?: AdvisorUsage[];
   /**
    * Session entrypoint (`cli` | `sdk-cli` | `sdk-py`), denormalized onto every
    * turn of the session (A3).
@@ -377,6 +395,13 @@ export interface ModelPricing {
    * behaviour), which is also correct for providers with a single write rate.
    */
   cacheWrite1hCostPerToken?: number;
+  /**
+   * Prompt size above which the `*Above200k` rates apply. Absent means 200k,
+   * which is where the tier sat when those fields were named. Haiku 5.5 is the
+   * exception: its tier starts at 100k, so for that model the `*Above200k`
+   * fields hold its above-100k rates.
+   */
+  longContextBoundary?: number;
   /**
    * Tiered (>200k-context) surcharge rates from LiteLLM's
    * `input_cost_per_token_above_200k_tokens` / `output_cost_per_token_above_200k_tokens`.

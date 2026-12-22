@@ -26,7 +26,7 @@
 // here would drop every column that build added. The gates in `ingest.ts`
 // enforce this via `isNewerDerivation`; see the 2026-08-05 entry below for
 // what it costs when they don't.
-export const DERIVED_VERSION = 23;
+export const DERIVED_VERSION = 24;
 // History:
 // 1 — initial.
 // 2 — added `tool_result_preview` storage so `detectOneShot` rehydrates
@@ -423,6 +423,18 @@ export const DERIVED_VERSION = 23;
 //      Interacts with #478: this rebuild is another instance of the window
 //      where cross-corpus aggregates sum rows derived under two formulas.
 //      Unfixed there, unfixed here; recorded so the pair is not forgotten.
+//
+// 24 — cost accuracy, 2026-12-22. Changes `turns.cost_usd`,
+//      `sessions.cost_usd`, `turns.context_fill` and `sessions.max_context_fill`:
+//      - Advisor calls (`usage.iterations[type=advisor_message]`) are now priced
+//        at the advisor model's own rates and added to the turn that made them.
+//      - Haiku 5.5 prompts over 100k tokens bill at the higher tier.
+//      - Fast mode has rates for Opus 5.5/5.6 and Fable 5.2, and the offline
+//        price table covers the 5.x point releases.
+//      - Opus 5.x and Haiku 5.x have a 1M context window, not 200K.
+//      Workflow agents (`subagents/workflows/<run>/agent-*.jsonl`) are ingested
+//      from this version too, but they are new files, so they need no bump.
+//      No read-side gate: until its re-parse, a row shows its old, lower cost.
 //
 // ─────────────────────────────────────────────────────────────────────────────
 // 2026-08-05 — what a non-directional comparison cost, recorded here because

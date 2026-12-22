@@ -22,6 +22,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
 - Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.
+- Costs now include advisor calls. Claude Code records them apart from the turn's own token counts, so Minder left them out entirely. Each call is priced at the advisor model's rates and added to the turn that made it, in both storage backends. By-model breakdowns show it under the model that made the call, and token totals still leave advisor tokens out.
+- Agents started by a Workflow are indexed and counted. Their transcripts sit one folder deeper than other subagents' (`subagents/workflows/<run>/`), where neither backend looked.
+- Haiku 5.5 prompts over 100,000 tokens are priced at the higher long-prompt rate.
+- Fast mode has the right rates for Opus 5.5 and 5.6 (previously priced as Opus 5) and Fable 5.2 (previously priced as standard).
+- The built-in prices used when LiteLLM is unavailable cover Fable 5.1 and 5.2, Opus 5.5 and 5.6, Sonnet 5.5 and 5.6 and Haiku 5.5, and Sonnet 5 is corrected to $2/$10.
+- Session diagnosis uses the 1M context window for Opus 5.x and Haiku 5.x instead of 200K.
+- Without the index (`MINDER_USE_DB=0`), session tokens and cost no longer count a message once per transcript line.
+
+The first start after upgrading re-indexes every session so that stored costs are recalculated. Costs keep changing until it finishes.
 
 ## [1.16.22] - 2026-10-16
 

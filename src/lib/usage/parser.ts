@@ -24,6 +24,8 @@ import {
   type OpenAssistantMessage,
 } from "./assistantContinuation";
 import { extractCacheCreate1hTokens } from "./cacheTtl";
+import { extractAdvisorUsage } from "./advisorUsage";
+import { listSubagentTranscripts } from "@/lib/sessions/subagentFiles";
 import {
   resolveSessionJsonl,
   type ResolveSessionOptions,
@@ -380,6 +382,7 @@ export async function parseSessionTurns(
         // letting null reach a consumer that would read it as a value.
         effort: entry.effort,
         speed: entry.message?.usage?.speed ?? undefined,
+        advisorUsage: extractAdvisorUsage(entry.message?.usage),
         attributionSkill: entry.attributionSkill,
         attributionMcpServer: entry.attributionMcpServer,
         attributionMcpTool: entry.attributionMcpTool,
@@ -650,6 +653,7 @@ export async function parseSessionTurnsWithMeta(
         // letting null reach a consumer that would read it as a value.
         effort: entry.effort,
         speed: entry.message?.usage?.speed ?? undefined,
+        advisorUsage: extractAdvisorUsage(entry.message?.usage),
         attributionSkill: entry.attributionSkill,
         attributionMcpServer: entry.attributionMcpServer,
         attributionMcpTool: entry.attributionMcpTool,
@@ -986,9 +990,17 @@ async function sweepSessions(visit: SessionVisitor): Promise<void> {
             for (const name of sessionDirs) {
               const subagentsDir = path.join(dirPath, name, "subagents");
               try {
-                const nested = (await fs.readdir(subagentsDir)).filter((f) => f.endsWith(".jsonl"));
-                nested.sort();
-                for (const f of nested) filePaths.push(path.join(subagentsDir, f));
+                // Includes workflow agents, one level further down.
+                filePaths.push(
+                  ...(await listSubagentTranscripts(subagentsDir, async (dir, err) => {
+                    const code = (err as NodeJS.ErrnoException)?.code;
+                    if (code === "ENOENT" && !(await pathEntryExists(dir))) return;
+                    recordSweepFailure(
+                      { path: dir, scope: "project-dir", code, sweep: "usage" },
+                      sweepToken
+                    );
+                  }))
+                );
               } catch (err) {
                 // Absent is the COMMON case and not a failure — most sessions
                 // delegate nothing. Unreadable is a different thing: those

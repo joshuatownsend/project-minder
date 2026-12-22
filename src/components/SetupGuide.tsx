@@ -518,6 +518,11 @@ function ApplyOutcome({ result }: { result: ApplyResult }) {
               Older project hooks {dryRun ? "to be turned off" : "turned off"}: {hooks.retired.join(", ")}
             </p>
           )}
+          {hooks.rulesMissing && (
+            <p style={noteStyle}>
+              This project doesn&apos;t have the new rules yet, so the check ignores it. Any older hooks stay on until it does.
+            </p>
+          )}
         </>
       )}
       {!dryRun && !instructions?.needsMerge && (

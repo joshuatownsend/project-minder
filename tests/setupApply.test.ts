@@ -67,7 +67,7 @@ describe("applySetup: hooks", () => {
       JSON.stringify({ model: "x", hooks: { Stop: [], PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine" }] }] } })
     );
     const first = await applySetup(project, "hooks", { claudeHome });
-    expect(first.hooks).toEqual({ script: "applied", settings: "applied", retired: [] });
+    expect(first.hooks).toEqual({ script: "applied", settings: "applied", retired: [], rulesMissing: true });
     expect(await read(claudeHome, "hooks", "planning-files-check.mjs")).toBe(PLANNING_HOOK_SOURCE);
     const settings = JSON.parse(await read(claudeHome, "settings.json"));
     expect(settings.model).toBe("x");
@@ -75,7 +75,7 @@ describe("applySetup: hooks", () => {
     expect(settings.hooks.PreToolUse).toHaveLength(2);
 
     const second = await applySetup(project, "hooks", { claudeHome });
-    expect(second.hooks).toEqual({ script: "already-present", settings: "already-present", retired: [] });
+    expect(second.hooks).toEqual({ script: "already-present", settings: "already-present", retired: [], rulesMissing: true });
   });
 
   it("turns off older project validators and leaves other hooks", async () => {
@@ -88,7 +88,17 @@ describe("applySetup: hooks", () => {
       path.join(project, ".claude", "settings.local.json"),
       JSON.stringify({ permissions: {}, hooks: { PreToolUse: [{ matcher: "Write|Edit", hooks: [cmd("validate-manual-steps.mjs")] }] } })
     );
+    // Without the new rules the new check ignores the project, so the old ones stay.
+    await fs.writeFile(path.join(project, "CLAUDE.md"), "a\n");
+    await fs.writeFile(path.join(project, "AGENTS.md"), "b\n");
+    for (const action of ["hooks", "both"] as const) {
+      const before = await applySetup(project, action, { claudeHome });
+      expect(before.hooks).toMatchObject({ retired: [], rulesMissing: true });
+    }
+
+    await fs.writeFile(path.join(project, "AGENTS.md"), PLANNING_RULES_BLOCK);
     const { hooks } = await applySetup(project, "hooks", { claudeHome });
+    expect(hooks?.rulesMissing).toBe(false);
     expect(hooks?.retired).toEqual([
       "settings.json: validate-todo-format.mjs",
       "settings.local.json: validate-manual-steps.mjs",
@@ -103,6 +113,7 @@ describe("applySetup: hooks", () => {
       hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "node validate-todo-format.mjs" }] }] },
     });
     await fs.writeFile(path.join(project, ".claude", "settings.json"), settings);
+    await fs.writeFile(path.join(project, "AGENTS.md"), PLANNING_RULES_BLOCK);
     const spy = vi.spyOn(wsl, "parseWslUncPath").mockReturnValue({ distro: "Ubuntu" });
     const { hooks } = await applySetup(project, "hooks", { claudeHome }).finally(() => spy.mockRestore());
     expect(hooks?.retired).toEqual([]);

@@ -13,6 +13,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { writeFileAtomic, withFileLock } from "./atomicWrite";
 import { getPrimaryClaudeHome } from "./claudeHome";
+import { PLANNING_RULES_START_RE } from "./planning/rulesBlock";
 import { parseWslUncPath } from "./wsl";
 import { planInstructions, type InstructionsLayout } from "./planning/instructions";
 import { PLANNING_HOOK_FILENAME, PLANNING_HOOK_SOURCE } from "./planning/hookSource";
@@ -38,6 +39,11 @@ export interface HooksResult {
   settings: ApplyStatus;
   /** Older validators no longer run in this project, as "settings file: script". */
   retired: string[];
+  /**
+   * The project doesn't have the new rules, so the check ignores it. Any older
+   * validators were left on.
+   */
+  rulesMissing: boolean;
 }
 
 export interface ApplyResult {
@@ -77,7 +83,11 @@ export async function applySetup(
   const result: ApplyResult = { dryRun };
   if (action !== "hooks") result.instructions = await applyInstructions(projectPath, dryRun);
   if (action !== "instructions") {
-    result.hooks = await applyHooks(projectPath, opts.claudeHome ?? getPrimaryClaudeHome(), dryRun);
+    // After a real or previewed Step 1, unless it stopped for a merge.
+    const rulesActive =
+      (result.instructions !== undefined && !result.instructions.needsMerge) ||
+      (await hasPlanningRules(projectPath));
+    result.hooks = await applyHooks(projectPath, opts.claudeHome ?? getPrimaryClaudeHome(), dryRun, rulesActive);
   }
   return result;
 }
@@ -89,6 +99,14 @@ async function readOrNull(filePath: string): Promise<string | null> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
+}
+
+/** Same test as the installed check: without the marker it does nothing. */
+async function hasPlanningRules(projectPath: string): Promise<boolean> {
+  const files = await Promise.all(
+    ["AGENTS.md", "CLAUDE.md"].map((name) => readOrNull(path.join(projectPath, name)))
+  );
+  return files.some((text) => text !== null && PLANNING_RULES_START_RE.test(text));
 }
 
 /** Write `next` over `current`, keeping a backup of what was there. */
@@ -140,7 +158,8 @@ const commandsOf = (entry: HookEntry | null): HookCommand[] =>
 async function applyHooks(
   projectPath: string,
   claudeHome: string,
-  dryRun: boolean
+  dryRun: boolean,
+  rulesActive: boolean
 ): Promise<HooksResult> {
   const scriptPath = path.join(claudeHome, "hooks", PLANNING_HOOK_FILENAME);
   const settingsPath = path.join(claudeHome, "settings.json");
@@ -178,7 +197,8 @@ async function applyHooks(
   const retired: string[] = [];
   // Claude inside a WSL distro reads that distro's settings, not the ones
   // written above, so there the project's own hooks are still its only check.
-  const retireFrom = parseWslUncPath(projectPath) ? [] : projectFiles;
+  // The same goes for any project the new check would ignore.
+  const retireFrom = !rulesActive || parseWslUncPath(projectPath) ? [] : projectFiles;
   for (const { name, filePath } of retireFrom) {
     await withFileLock(filePath, async () => {
       const raw = await readOrNull(filePath);
@@ -208,5 +228,6 @@ async function applyHooks(
     script: scriptChanged ? "applied" : "already-present",
     settings: settingsChanged ? "applied" : "already-present",
     retired,
+    rulesMissing: !rulesActive,
   };
 }

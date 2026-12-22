@@ -1,4 +1,4 @@
-import { applyPricing, getModelPricing, loadPricing } from "./costCalculator";
+import { loadPricing, priceTurn } from "./costCalculator";
 import {
   classifySessionsByYield,
   buildSessionIntervals,
@@ -23,7 +23,7 @@ export async function computeProjectYield(
   await loadPricing();
   return computeProjectYieldFromIntervals(
     projectPath,
-    buildSessionIntervals(turns, (t) => applyPricing(getModelPricing(t.model, t.speed), t))
+    buildSessionIntervals(turns, priceTurn)
   );
 }
 

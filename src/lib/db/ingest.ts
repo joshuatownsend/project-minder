@@ -27,8 +27,10 @@ import {
   type OneShotTask,
 } from "@/lib/usage/oneShotDetector";
 import { computeSessionQuality, turnContextFill, type SessionQualitySummary } from "@/lib/usage/sessionQuality";
-import { loadPricing, getModelPricing, applyPricing } from "@/lib/usage/costCalculator";
+import { loadPricing, priceTurn } from "@/lib/usage/costCalculator";
 import { extractCacheCreate1hTokens } from "@/lib/usage/cacheTtl";
+import { extractAdvisorUsage } from "@/lib/usage/advisorUsage";
+import { listSubagentTranscripts } from "@/lib/sessions/subagentFiles";
 import { parseMcpTool } from "@/lib/usage/mcpParser";
 import {
   extractText,
@@ -55,7 +57,7 @@ import {
   mergePrLinks,
   mergeTicketLinks,
 } from "./ingest/merge";
-import type { UsageTurn, ToolCall } from "@/lib/usage/types";
+import type { AdvisorUsage, UsageTurn, ToolCall } from "@/lib/usage/types";
 import { DERIVED_VERSION } from "./derivationVersion";
 import { serviceLog } from "@/lib/serviceLog";
 import { parseStoredArgs } from "./storedArgs";
@@ -1105,6 +1107,7 @@ async function readJsonlSession(
     // the parent's effort, which is exactly what A2 wants to compare.
     effort?: string;
     speed?: string;
+    advisorUsage?: AdvisorUsage[];
     /** C3: OTEL join key; subagent turns make API requests too. */
     requestId?: string;
     attributionSkill?: string;
@@ -1352,6 +1355,7 @@ async function readJsonlSession(
               effort: entry.effort,
               requestId: (entry as { requestId?: string }).requestId,
               speed: usage.speed ?? undefined,
+              advisorUsage: extractAdvisorUsage(usage),
               attributionSkill: entry.attributionSkill,
               attributionMcpServer: entry.attributionMcpServer,
               attributionMcpTool: entry.attributionMcpTool,
@@ -1551,6 +1555,7 @@ async function readJsonlSession(
         // mean unknown.
         effort: entry.effort,
         speed: usage.speed ?? undefined,
+        advisorUsage: extractAdvisorUsage(usage),
         attributionSkill: entry.attributionSkill,
         attributionMcpServer: entry.attributionMcpServer,
         attributionMcpTool: entry.attributionMcpTool,
@@ -1765,8 +1770,9 @@ async function readJsonlSession(
     if (t.role === "assistant") {
       t.category = classifyTurn(t.usageTurn);
       if (t.model) {
-        // `speed` rides on the UsageTurn projection, not on ParsedTurn itself.
-        t.costUsd = applyPricing(getModelPricing(t.model, t.usageTurn.speed), t);
+        // `speed` and `advisorUsage` ride on the UsageTurn projection, not on
+        // ParsedTurn itself.
+        t.costUsd = priceTurn(t.usageTurn);
         costUsd += t.costUsd;
       }
     }
@@ -1867,13 +1873,7 @@ async function readJsonlSession(
       parentToolUseId: sc.parentToolUseId,
     };
     const category = classifyTurn(usageTurn);
-    const scCost = applyPricing(getModelPricing(sc.model, sc.speed), {
-      inputTokens: sc.inputTokens,
-      outputTokens: sc.outputTokens,
-      cacheCreateTokens: sc.cacheCreateTokens,
-      cacheCreate1hTokens: sc.cacheCreate1hTokens,
-      cacheReadTokens: sc.cacheReadTokens,
-    });
+    const scCost = priceTurn(sc);
     turns.push({
       turnIndex: startTurnIndex + turns.length,
       ts: sc.ts,
@@ -3640,7 +3640,7 @@ export function buildAdapterParsedSession(
       if (turn.model) modelCounts.set(turn.model, (modelCounts.get(turn.model) ?? 0) + 1);
       category = classifyTurn({ ...turn, source: file.source });
       if (turn.model) {
-        turnCostUsd = applyPricing(getModelPricing(turn.model, turn.speed), turn);
+        turnCostUsd = priceTurn(turn);
         costUsd += turnCostUsd;
       }
       textPreview = truncateText(turn.assistantText ?? "", TEXT_PREVIEW_LIMIT);
@@ -4371,10 +4371,13 @@ async function runReconcileAllSessions(
       const subagentsDir = path.join(dirPath, sessionDir, "subagents");
       try {
         counts.subagentReaddirs++;
-        const subEntries = await timed("enumerate", () => fs.readdir(subagentsDir));
-        for (const f of subEntries) {
-          if (f.endsWith(".jsonl")) filePaths.push(path.join(subagentsDir, f));
-        }
+        // Includes workflow agents, one level further down.
+        const nested = await timed("enumerate", () =>
+          listSubagentTranscripts(subagentsDir, (_dir, err) => {
+            if (!isMissingDirError(err)) stats.enumerationFailures++;
+          })
+        );
+        for (const f of nested) filePaths.push(f);
       } catch (err) {
         // No `subagents/` dir is the common case and reads as ENOENT — nothing
         // to read, not a read that failed. Anything else (EACCES on a mount,
