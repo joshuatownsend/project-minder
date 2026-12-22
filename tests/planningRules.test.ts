@@ -114,6 +114,18 @@ describe("planInstructions", () => {
     expect(planInstructions(claude, converted).layout).toBe("copy");
     const plan = planInstructions(claude, "# AGENTS.md\n\nOnly here\n");
     expect(plan).toMatchObject({ layout: "diverged", agents: null, claude: null, onlyInAgents: ["Only here"] });
+
+    // The same lines in another section or order are different instructions.
+    const rules = "# P\n\n## Local\n\n## Production\n\n- Ask first\n- Then deploy\n";
+    for (const [moved, line] of [
+      ["# P\n\n## Local\n\n- Ask first\n\n## Production\n\n- Then deploy\n", "- Ask first"],
+      ["# P\n\n## Local\n\n- Ask first\n- Then deploy\n", "- Ask first"],
+      ["# P\n\n## Local\n\n## Production\n\n- Then deploy\n- Ask first\n", "- Ask first"],
+    ]) {
+      const p = planInstructions(rules, moved);
+      expect(p.layout).toBe("diverged");
+      expect(p.onlyInAgents).toContain(line);
+    }
   });
 
   it("strips old rules from both files when CLAUDE.md already imports", () => {

@@ -128,12 +128,36 @@ function withoutPlanningRules(text: string): { text: string; removed: string[] }
 
 /** Codex's importer rewrites "Claude" as "Codex", so compare with both neutralized. */
 const neutral = (line: string) =>
-  line.trim().replace(/claude code|claude|codex/gi, "x").replace(/agents\.md|x\.md/gi, "x.md");
+  line.trimEnd().replace(/claude code|claude|codex/gi, "x").replace(/agents\.md|x\.md/gi, "x.md");
 
+/** Each line with the headings above it: the same line under another heading is a different rule. */
+function linesInContext(text: string): { line: string; key: string }[] {
+  const { lines } = stripPlanningSections(text);
+  const fenced = fencedLines(lines);
+  const headings: string[] = [];
+  const out: { line: string; key: string }[] = [];
+  lines.forEach((line, i) => {
+    if (!line.trim()) return;
+    const level = fenced[i] ? 0 : (/^(#{1,6})\s/.exec(line)?.[1].length ?? 0);
+    if (level) headings.length = Math.min(headings.length, level - 1);
+    out.push({ line, key: [...headings, neutral(line)].join("\n") });
+    if (level) headings[level - 1] = neutral(line);
+  });
+  return out;
+}
+
+/** Lines of `a` that `b` doesn't have in the same section and order. */
 function linesOnlyIn(a: string, b: string): string[] {
-  const content = (t: string) => stripPlanningSections(t).lines.filter((l) => l.trim());
-  const known = new Set(content(b).map(neutral));
-  return content(a).filter((l) => !known.has(neutral(l)));
+  const other = linesInContext(b).map((l) => l.key);
+  let from = 0;
+  return linesInContext(a)
+    .filter(({ key }) => {
+      const at = other.indexOf(key, from);
+      if (at === -1) return true;
+      from = at + 1;
+      return false;
+    })
+    .map((l) => l.line);
 }
 
 export function planInstructions(claude: string | null, agents: string | null): InstructionsPlan {
