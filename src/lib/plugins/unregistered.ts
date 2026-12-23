@@ -5,6 +5,7 @@ import { tryParseJsonc } from "@/lib/scanner/util/jsonc";
 import { readPluginScopeMcp } from "@/lib/scanner/pluginMcp";
 import { resolvePluginSkillsRoots } from "@/lib/indexer/walkPlugins";
 import { getPrimaryClaudeHome } from "@/lib/claudeHome";
+import { readBlocklist } from "@/lib/userConfigCache";
 import { demoMode } from "@/lib/demo/demoMode";
 import type { PluginRollupRow } from "@/lib/data/pluginRollup";
 import { pluginId, webUrl } from "./shared";
@@ -146,18 +147,20 @@ async function buildRow(
   };
 }
 
-/** Synced plugins sit in `<org>_<account>` folders; read the signed-in one when it can be told. */
+/**
+ * Synced plugins sit in `<org>_<account>` folders. With a known account only its
+ * own folder counts, even when it has none: what is left then belongs to an
+ * account that was used before, and Claude Code doesn't load it.
+ */
 async function syncedBuckets(home: string): Promise<string[]> {
   const root = path.join(home, "plugins", "synced");
   const buckets = await subdirs(root);
-  let picked = buckets;
-  if (buckets.length > 1) {
-    const doc = await readJson<{ oauthAccount?: { organizationUuid?: string; accountUuid?: string } }>(
-      path.join(os.homedir(), ".claude.json"),
-    );
-    const current = `${doc?.oauthAccount?.organizationUuid}_${doc?.oauthAccount?.accountUuid}`;
-    if (buckets.includes(current)) picked = [current];
-  }
+  if (buckets.length === 0) return [];
+  const doc = await readJson<{ oauthAccount?: { organizationUuid?: string; accountUuid?: string } }>(
+    path.join(os.homedir(), ".claude.json"),
+  );
+  const { organizationUuid: org, accountUuid: account } = doc?.oauthAccount ?? {};
+  const picked = org && account ? buckets.filter((b) => b === `${org}_${account}`) : buckets;
   return picked.map((b) => path.join(root, b));
 }
 
@@ -210,8 +213,12 @@ export async function readUnregisteredPlugins(): Promise<UnregisteredPlugins> {
     }
   }
 
+  const rows = [...local.filter((r): r is PluginRollupRow => r !== null), ...newest.values()];
+  const blocked = new Set(await readBlocklist(path.join(home, "plugins", "blocklist.json")));
+  for (const row of rows) row.plugin.blocked = blocked.has(pluginId(row.plugin));
+
   return {
-    rows: [...local.filter((r): r is PluginRollupRow => r !== null), ...newest.values()],
+    rows,
     modsDisabled: settings?.disableAllHooks === true,
   };
 }

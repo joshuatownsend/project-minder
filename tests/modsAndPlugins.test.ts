@@ -95,6 +95,27 @@ describe("readUnregisteredPlugins", () => {
     expect(rows.map((r) => r.plugin.name)).toEqual(["mine"]);
   });
 
+  it("ignores plugins left behind by an account that is no longer signed in", async () => {
+    await manifest(claude("plugins", "synced", "o2_a2", "other"), { name: "other" });
+    await write(path.join(home, ".claude.json"), { oauthAccount: { organizationUuid: "o1", accountUuid: "a1" } });
+    expect((await readUnregisteredPlugins()).rows).toEqual([]);
+
+    await manifest(claude("plugins", "synced", "o3_a3", "third"), { name: "third" });
+    expect((await readUnregisteredPlugins()).rows).toEqual([]);
+  });
+
+  it("keeps a blocked plugin blocked", async () => {
+    await manifest(claude("skills", "a"), { name: "a" });
+    await manifest(claude("skills", "b"), { name: "b" });
+    await manifest(claude("plugins", "synced", "o1_a1", "c"), { name: "c" });
+    await write(claude("settings.json"), { enabledPlugins: { "a@skills-dir": true } });
+    await write(claude("plugins", "blocklist.json"), { plugins: [{ plugin: "a@skills-dir" }, { plugin: "c@synced" }] });
+    const rows = byId((await readUnregisteredPlugins()).rows);
+    expect(["a@skills-dir", "b@skills-dir", "c@synced"].map((id) => rows.get(id)?.plugin.blocked)).toEqual([
+      true, false, true,
+    ]);
+  });
+
   it("reports disableAllHooks, and survives a missing or broken home", async () => {
     expect(await readUnregisteredPlugins()).toEqual({ rows: [], modsDisabled: false });
     await write(claude("settings.json"), { disableAllHooks: true });
