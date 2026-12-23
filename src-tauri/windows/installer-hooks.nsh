@@ -57,6 +57,15 @@
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro MINDER_STOP_SERVER
+
+  ; The installer only adds and overwrites files. Next.js saves rendered pages in
+  ; .next\server\route-cache while it runs, under names that don't change between
+  ; versions, and serves those before the installed ones. Left in place, an
+  ; upgrade keeps showing the old version's pages. The folder holds only the app
+  ; build; user data is in ~\.minder.
+  DetailPrint "Removing the previous version's build..."
+  RMDir /r "$INSTDIR\minder-server\.next"
+  ClearErrors
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL

@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The Windows installer no longer fails with a locked `better_sqlite3.node`. It waits for Project Minder's server to stop, and closes it if it doesn't. Other Node programs are left alone.
+- Upgrading on Windows no longer leaves pages from the previous version in place. Pages saved while the old version ran, such as Setup, were still shown after an upgrade.
 - The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
 - Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.
 - Costs now include advisor calls. Claude Code records them apart from the turn's own token counts, so Minder left them out entirely. Each call is priced at the advisor model's rates and added to the turn that made it, in both storage backends. By-model breakdowns show it under the model that made the call, and token totals still leave advisor tokens out.
