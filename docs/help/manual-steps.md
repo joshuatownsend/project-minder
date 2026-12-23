@@ -20,6 +20,8 @@ Click any step checkbox to mark it complete. This directly updates the `MANUAL_S
 
 `MANUAL_STEPS.md` is a living checklist, not an append-only log. When an entire entry is done or made obsolete by a newer plan, Claude moves it out of `MANUAL_STEPS.md` into a companion **`MANUAL_STEPS.archive.md`** (with a `> archived YYYY-MM-DD — why` note) so the active list — and the dashboard's pending counts — show only what's still outstanding. The archive file is committed to git for the historical record, but Project Minder's scanners ignore `*.archive.md`, so archived work never inflates your active counts.
 
+To do this yourself, open the project's **Manual Steps** or **TODOs** tab and click **Archive finished**. It lists what will move before it moves anything. For manual steps it moves an entry only when every step is checked off. For TODOs it moves finished items with their details, and leaves any that still have an open sub-item.
+
 You can still review archived items any time: open a project's **Manual Steps** (or **TODOs**) tab and expand the **Archived** disclosure at the bottom. It loads the archive on demand and is read-only.
 
 ## Real-Time Notifications
@@ -47,6 +49,8 @@ Each entry in `MANUAL_STEPS.md` follows this format:
 ## Worktree Steps
 
 When working in a Claude Code worktree, manual steps created there are surfaced on the parent project's Manual Steps tab in a collapsible section labeled with the branch name. Worktree steps are **read-only** — they cannot be toggled from the dashboard. They disappear when the worktree is merged and removed.
+
+Minder finds worktrees wherever git has them registered, including `.claude/worktrees/` and `~/.codex/worktrees/`. For those it shows only items the main checkout doesn't have, because a worktree starts with a full copy of the planning files.
 
 ## Filtering & Sorting
 

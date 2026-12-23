@@ -67,6 +67,7 @@ vi.mock("@/lib/scanner/cicd", () => ({
 }));
 vi.mock("@/lib/scanner/worktrees", () => ({
   attachWorktreeOverlays: vi.fn(),
+  attachLinkedWorktreeOverlays: async () => {},
 }));
 vi.mock("@/lib/scanner/projectCatalogCounts", () => ({
   countProjectCatalog: vi.fn().mockResolvedValue({ agentCount: 0, skillCount: 0 }),

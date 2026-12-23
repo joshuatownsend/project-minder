@@ -38,7 +38,7 @@ vi.mock("@/lib/scanner/operationsMd", () => ({ scanOperationsMd: vi.fn() }));
 vi.mock("@/lib/scanner/claudeHooks", () => ({ scanClaudeHooks: vi.fn() }));
 vi.mock("@/lib/scanner/mcpServers", () => ({ scanMcpServers: vi.fn() }));
 vi.mock("@/lib/scanner/cicd", () => ({ scanCiCd: vi.fn() }));
-vi.mock("@/lib/scanner/worktrees", () => ({ attachWorktreeOverlays: vi.fn() }));
+vi.mock("@/lib/scanner/worktrees", () => ({ attachWorktreeOverlays: vi.fn(), attachLinkedWorktreeOverlays: async () => {} }));
 vi.mock("@/lib/scanner/projectCatalogCounts", () => ({
   countProjectCatalog: vi.fn().mockResolvedValue({ agentCount: 0, skillCount: 0 }),
 }));

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ProjectStatus, TodoInfo, ProjectResponse } from "@/lib/types";
+import { ManualStepsInfo, ProjectStatus, TodoInfo, ProjectResponse } from "@/lib/types";
 import { StatusSelector } from "./StatusBadge";
 import { TodoList, AddTodoForm } from "./TodoList";
 import { DevServerControl } from "./DevServerControl";
@@ -17,6 +17,7 @@ import { BoardTab } from "./BoardTab";
 import { OpsPanel } from "./OpsPanel";
 import { deriveOpsSummary, hasOps } from "@/lib/ops/summary";
 import { ArchivedDisclosure } from "./ArchivedDisclosure";
+import { ArchiveFinishedButton } from "./ArchiveFinishedButton";
 import { ProjectSessions } from "./ProjectSessions";
 import type { ProjectGroupRef } from "@/lib/groups/types";
 import { GitStatusCompact } from "./GitStatus";
@@ -132,6 +133,10 @@ export function ProjectDetail({ project, onStatusChange }: ProjectDetailProps) {
   const searchParams = useSearchParams();
   const [devPort, setDevPort] = useState(project.devPort);
   const [todos, setTodos] = useState<TodoInfo | undefined>(project.todos);
+  // Set after archiving, until the next scan replaces it. The count remounts the
+  // lists, which read their data once.
+  const [archivedSteps, setArchivedSteps] = useState<ManualStepsInfo | null>(null);
+  const [archiveRuns, setArchiveRuns] = useState(0);
   const [hasConfigHistory, setHasConfigHistory] = useState(false);
 
   // GitHub activity (Phase 4): poll the shared cache and pick this project's
@@ -153,7 +158,8 @@ export function ProjectDetail({ project, onStatusChange }: ProjectDetailProps) {
 
   useEffect(() => {
     setTodos(project.todos);
-  }, [project.slug, project.todos]);
+    setArchivedSteps(null);
+  }, [project.slug, project.todos, project.manualSteps]);
 
   // Show the Config History tab only when entries exist for this project.
   // Fetched lazily on mount so the dashboard's heavy ProjectDetail render
@@ -671,7 +677,14 @@ export function ProjectDetail({ project, onStatusChange }: ProjectDetailProps) {
                   )}
                 </div>
               )}
-              <ArchivedDisclosure kind="todos" slug={project.slug} />
+              {todos && (
+                <ArchiveFinishedButton
+                  kind="todos"
+                  slug={project.slug}
+                  onArchived={(r) => { setTodos(r.todos); setArchiveRuns((n) => n + 1); }}
+                />
+              )}
+              <ArchivedDisclosure key={archiveRuns} kind="todos" slug={project.slug} />
             </div>
           )}
 
@@ -685,8 +698,9 @@ export function ProjectDetail({ project, onStatusChange }: ProjectDetailProps) {
             <div>
               {project.manualSteps || project.worktrees?.some((wt) => wt.manualSteps) ? (
                 <ManualStepsList
+                  key={archiveRuns}
                   slug={project.slug}
-                  initialData={project.manualSteps ?? { entries: [], totalSteps: 0, completedSteps: 0, pendingSteps: 0 }}
+                  initialData={archivedSteps ?? project.manualSteps ?? { entries: [], totalSteps: 0, completedSteps: 0, pendingSteps: 0 }}
                   worktrees={project.worktrees}
                 />
               ) : (
@@ -694,7 +708,14 @@ export function ProjectDetail({ project, onStatusChange }: ProjectDetailProps) {
                   No MANUAL_STEPS.md found for this project.
                 </p>
               )}
-              <ArchivedDisclosure kind="manual-steps" slug={project.slug} />
+              {project.manualSteps && (
+                <ArchiveFinishedButton
+                  kind="manual-steps"
+                  slug={project.slug}
+                  onArchived={(r) => { setArchivedSteps(r.manualSteps ?? null); setArchiveRuns((n) => n + 1); }}
+                />
+              )}
+              <ArchivedDisclosure key={archiveRuns} kind="manual-steps" slug={project.slug} />
             </div>
           )}
 

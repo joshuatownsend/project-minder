@@ -46,7 +46,7 @@ import { scanOperationsMd } from "./operationsMd";
 import { scanClaudeHooks } from "./claudeHooks";
 import { scanMcpServers } from "./mcpServers";
 import { scanCiCd } from "./cicd";
-import { attachWorktreeOverlays } from "./worktrees";
+import { attachLinkedWorktreeOverlays, attachWorktreeOverlays } from "./worktrees";
 import { countProjectCatalog } from "./projectCatalogCounts";
 import { scanGsdPlanning } from "./gsdPlanning";
 import { scanOutputStyles } from "./outputStyles";
@@ -664,6 +664,7 @@ async function scanAllProjectsUncached(generation: number): Promise<ScanResult> 
 
     if (worktreesEnabled) {
       await attachWorktreeOverlays(rootProjects, allDirNames, devRoot);
+      await attachLinkedWorktreeOverlays(rootProjects);
     }
 
     const rootWalks = new Map<string, ProjectCatalogWalk>();
