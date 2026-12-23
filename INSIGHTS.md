@@ -1,5 +1,461 @@
 # Insights
 
+<!-- insight:759dbf7058f1 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T21:34:27.031Z -->
+## ★ Insight
+- Three rounds of review on this feature family, each catching the *next* "looks right, isn't quite" layer — and this one was self-inflicted: my fix for a LOW-severity idle loop created a P2 correctness bug. The takeaway is about **heuristic humility**: "stop when idle" silently assumes idle means *done*, but here idle could mean *not started yet*. When you can't distinguish those two states from the signal you have, degrade (back off) rather than commit to a terminal decision (stop). That's a reusable rule for any poll/timeout/retry that races an async producer.
+
+---
+
+<!-- insight:fed38275e7a7 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T21:17:47.376Z -->
+## ★ Insight
+- My "stop after N idle polls" couldn't distinguish *"nothing will ever be enqueued"* from *"enqueue is delayed behind a slow scan"* — and guessed wrong on the second. The correct shape is **back off, don't stop**: after the grace, drop to a slow heartbeat instead of clearing the interval. That kills the original tight-loop concern *and* still observes a late enqueue. The same latent bug lives in `useGithubActivity` (I mirrored it there in #227), so I'm fixing both — shipping git-status fixed while github keeps the bug would be knowingly leaving the defect.
+
+---
+
+<!-- insight:207bb4ccb421 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T21:07:31.949Z -->
+## ★ Insight
+- The two things I *fixed* and the four I *filed* differ on one axis: a fix has a known, bounded, correct shape (retry the fs op; copy the working poll logic), while a filed item carries a genuine **design decision** (how does a worktree-tagged task resolve its branch? what's the Inbox type grammar?). Cramming the latter onto a quick branch would mean making those calls unreviewed — exactly the "deferred for a reason" the roadmap marked them. Filing keeps the decision with you instead of smuggling it into a chore commit.
+
+---
+
+<!-- insight:667c85e3f730 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T20:56:03.045Z -->
+## ★ Insight
+- This is the **third** layer of "passes its test, doesn't actually work" this feature surfaced — and the first one *only the CI environment* could catch. Local-green on a Windows dev box is a partial signal when the test harness encodes platform assumptions (`C:\` literals + `path.basename`). The durable lesson for this repo: tests that touch paths must assert via the same `path` API the source uses, never hard-code the resolved result — otherwise they're green on the author's OS and red on CI's.
+
+---
+
+<!-- insight:79e457b6380d | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T20:24:50.329Z -->
+## ★ Insight
+- Finding 1 is the most consequential — and it's the *deeper* version of the bug the last review caught. PR #226→#227: first the completion hooks didn't fire (lifecycle dead), now they fire but the task runs in the wrong directory (lifecycle wired, execution misdirected). Each layer of review peels back the next "passes tests but doesn't actually work" gap. The shared root: `promoteBoardIssueToTask` was unit-tested in isolation, so nothing exercised the real spawn path. The fix benefits `delegateTodo` too — a latent bug that predates this PR.
+
+---
+
+<!-- insight:8db7ad1ce501 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T15:05:54.348Z -->
+## ★ Insight
+- The most valuable thing the workflow produced wasn't code — it was the `code-reviewer` finding that *exposed a feature that passed all its tests but never ran*. `promoteBoardIssueToTask`'s unit test called the function directly and went green, but in production the dispatcher's classic path dropped the completion callback. Unit tests verify the unit; only an integration-aware review (or a dispatcher-level test, which the finisher then added) catches "the wiring that never connects." That's the gap autonomous test-green hides.
+
+---
+
+<!-- insight:2c6033ed87d6 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T14:44:12.623Z -->
+## ★ Insight
+- This is the textbook failure mode of a long sequential workflow on a shared branch: a mid-run agent crash leaves *written-but-uncommitted* work that later agents' scoped `git add` correctly stepped around — so nothing was corrupted, just left dangling. The adversarial final-review stage is what turned a silent "looks green" into an accurate punch list. Worth keeping that stage on every build workflow.
+
+---
+
+<!-- insight:5980e6c2c21d | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T12:58:55.284Z -->
+## ★ Insight
+- Everything lands on **one shared branch + one git index**, so the agents must commit **sequentially** — two agents running `git commit` at once would race the index. That removes most parallelism, but the workflow still earns its keep here: it runs autonomously in the background and keeps *all* the implementation detail (file dumps, test output, diffs) out of my context — I only get back structured per-unit summaries. For a 3-phase build that's the difference between finishing and blowing the context window.
+- Phases 3 & 4 have **no reviewed plans**, so the workflow designs them first (writing committed plan docs) before implementing — same plan-first discipline, just executed by agents. A final `code-reviewer` pass audits the whole branch diff (including `gh` command-injection / path-traversal risks in the new GitHub-activity shelling) and reports back without fixing, since you'll review before any push.
+
+---
+
+<!-- insight:1e72269d810d | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T12:22:02.210Z -->
+## ★ Insight
+- The riskiest design question was *how the bridge knows who's calling*. Because Minder's MCP transport is **stateless** (`sessionIdGenerator: undefined`, fresh server per request), there's no ambient session — so provenance has to be an explicit input the agent supplies. That single constraint shaped P4 and the tool signatures. Recognizing it from the architecture map (rather than discovering it mid-implementation) is exactly why the plan-first pass was worth it.
+
+---
+
+<!-- insight:061efa248f48 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:51:48.817Z -->
+## ★ Insight
+- Phase 1 deliberately built **inward-out**: canonicalization (invariant) → parser/writer (logic) → API (surface) → UI (presentation). Each layer was fully tested before the next consumed it, so by PR 4 the only risk left was wiring — which is why a UI-heavy PR could ship safely on "build + typecheck" alone. The `## Inbox` lane and `@wt:`/`~session:` provenance you can't fully use yet are the deliberate landing zone for Phase 2's MCP write-bridge.
+
+---
+
+<!-- insight:9af8487ef256 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:45:00.579Z -->
+## ★ Insight
+- This is the same dual-source-of-truth hazard that bit PR 3: the `TabKey` *type* (compile-time) and the `VALID_TABS` *runtime set* (URL-restore guard) must move together, but the type can't enforce that the set is exhaustive. Adding a tab means touching both — and the type-checker stays silent about the set. A worth-noting follow-up would be deriving one from the other, but that's out of scope here.
+
+---
+
+<!-- insight:bc6ed87474c6 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:31:46.657Z -->
+## ★ Insight
+- The board's read+write data path was fully tested back in PR 3, so this PR is *presentation only* riding on a proven API. That's why "build green + typecheck" is a strong signal here — there's no new logic to unit-test, just wiring. The one genuinely new behavior (inline status edit → refetch) leans on the already-tested `POST setStatus` + the writer's id-backfill, which is why I gated the editable control on an issue having a stable `^i-` id.
+
+---
+
+<!-- insight:176235e550e0 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:21:02.846Z -->
+## ★ Insight
+- I use a `<select>` per issue rather than a click-to-cycle status, because cycling hides the available states and makes "skip to done" awkward — a dropdown is explicit and self-documenting. Issues that have **no** stable `^i-` id yet (a hand-authored row the writer hasn't backfilled) render a static chip instead of an editable select, since `setStatus` targets issues by their `^i-` ref and couldn't locate an id-less row.
+- After any mutation I **refetch** (`/api/board/[slug]`, a fresh read) rather than optimistically patching local state. The POST invalidates the scan cache and the per-project GET reads from disk, so a refetch always reflects exactly what was written (including the writer's id backfill) — correctness over the marginal snappiness of an optimistic update, which the deferred drag-reorder work can revisit.
+
+---
+
+<!-- insight:946f3073470e | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:19:09.564Z -->
+## ★ Insight
+- I'm extracting a small `BoardChips` module (status/priority/label/provenance chips) shared by both the cross-project browser and the per-project tab. Two consumers rendering the same visual vocabulary is exactly when a shared presentational component earns its keep — it keeps the amber "doing/review" status color in one place instead of drifting between views.
+- The status palette leans on the existing `--accent` (amber) tokens for *active* states and muted text for backlog/done — matching the dashboard's "amber = needs attention" language, so an in-progress issue reads as live and a done one recedes.
+
+---
+
+<!-- insight:7e0ffc541f9f | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T03:01:39.620Z -->
+## ★ Insight
+- Both findings shared a root theme: **a write path trusting upstream state.** One trusted the client's status string; the other trusted a pre-scan's `completed` flag across a concurrency window. The fixes push the invariant down to where the write actually happens — validate at the writer, set (don't toggle) under the lock — so no caller can violate it.
+
+---
+
+<!-- insight:7b65b6008af5 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:48:08.433Z -->
+## ★ Insight
+- Finding 1 is best fixed at the **writer wrapper** layer, not the route: the route is just one caller — the future MCP bridge and UI also mutate. Validating in `addIssue`/`addEpic`/`setIssueStatus`/`editIssue` (throwing a typed `BoardWriteError`) protects every entry point with one source of truth for "what's a valid status."
+- Finding 2 is a classic toggle-vs-set bug: `toggle` is state-dependent (non-idempotent), so concurrent calls race. The fix is a `set(checked=true)` operation that's a no-op when already checked — idempotent under the file lock.
+
+---
+
+<!-- insight:224cb09f2d09 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:39:26.803Z -->
+## ★ Insight
+- This PR completes the board's **read+write data path** without any UI — a deliberate seam. Phase 2's MCP write-bridge (`board_create_issue`, `board_log_finding`, …) lands on exactly this `POST` surface and the `## Inbox` + `@wt:`/`~session:` provenance, so an agent can push findings to your board *before* a single board pixel is rendered. `promoteTodoToBoard` is the in-tree foreshadow of `board_promote_to_task`.
+
+---
+
+<!-- insight:de00a5c3b155 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:25:56.485Z -->
+## ★ Insight
+- Next.js shows `ƒ` (dynamic, server-rendered on demand) rather than `○` (static) for these routes — correct, since they read the filesystem/scan cache per request and must never be statically cached at build time.
+
+---
+
+<!-- insight:2efdf5522c5f | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:19:06.573Z -->
+## ★ Insight
+- The existing async test mocks `readFile` with a single `mockRejectedValue`. `promoteTodoToBoard` touches *two* files (TODO.md to read the text, BOARD.md to write the issue), so I switch to `mockImplementation` keyed on the path suffix — the standard way to fake a multi-file filesystem with one mock.
+- I assert on the `rename` *targets* rather than write contents to prove the two-file effect: a successful promote renames onto both `BOARD.md` and `TODO.md`; a `checkOff:false` promote renames onto `BOARD.md` only. That's the cleanest observable signal that "write the issue, then tick the todo" actually happened.
+
+---
+
+<!-- insight:581f74a0ea5e | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:14:29.486Z -->
+## ★ Insight
+- `filterBoard` only drops empty epics **when a filter is active**. An unfiltered board keeps its empty epics so the board's columns still render — but a `?status=doing` query shouldn't show epics that have no `doing` issues. That conditional is the difference between "show me the board" and "show me what matches."
+- The cross-project route reads from the shared scan cache (P3) — same as `/api/insights` — so it never touches SQLite. The per-project route reads *fresh* via `scanBoardMd`, so a board mutated by a POST reflects immediately even before the cache TTL expires.
+
+---
+
+<!-- insight:aa162c4563fc | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:13:26.520Z -->
+## ★ Insight
+- `promoteTodoToBoard` deliberately does **not** open `BOARD.md` itself — it calls `addIssue`, which already does canonical-resolve → lock → atomic-write → re-parse. Composing writers instead of re-implementing the plumbing keeps a single source of truth for "how a board mutation happens."
+- BOARD.md and TODO.md take *different* file locks, so promoting (write board, then tick todo) can't deadlock. I canonicalize the dir once up front so the todo I read by line number and the todo I check off are guaranteed to be the same file.
+
+---
+
+<!-- insight:c2e4411fce4e | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T02:10:35.518Z -->
+## ★ Insight
+- The plan's POST sketch dispatches a `promoteTodo` action, but `promoteTodoToBoard` **doesn't exist yet** — B3 Step 3 explicitly marked it *"Optional, can defer to PR 3."* So PR 3 is its intended home.
+- The writer is cleanly split: pure `applyXxx(content→content)` transforms + thin async `mutate()` wrappers (canonical-resolve → lock → atomic-write → re-parse). A `promoteTodoToBoard` should compose the *existing* `addIssue` rather than re-open BOARD.md itself, so it inherits the same locking/atomicity.
+- `findProjectPathBySlug` resolves slug→path from the scan cache; the board writer canonicalizes again internally, so even if a worktree path slipped through, writes still land on the main tree.
+
+---
+
+<!-- insight:9a27561c8e0c | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T01:17:45.965Z -->
+## ★ Insight
+The key architectural choice here is "Minder is the single serializing writer" (roadmap D2). Rather than parse→mutate-model→reserialize-whole-file (which destroys hand formatting, comments, blank lines), the writer does **line-targeted edits**: it locates the exact source line via the stable `^i-`/`^e-` ref the parser already recorded, and rewrites only that line (or splices a span for move/reorder). Everything else is byte-preserved. ID *backfill* runs on every write, so a hand-authored board gets Minder-assigned stable IDs the first time it's touched — making "IDs survive edits/reorders" (P2) true by construction.
+
+---
+
+<!-- insight:d8b94c85e799 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T01:10:17.540Z -->
+## ★ Insight
+The parser's design principle is *tolerance of hand edits* — it's parsing a file humans and agents both write by hand, so it derives status from the checkbox glyph (`[ ]`/`[>]`/`[x]`) when the explicit `[status]` token is missing, and treats a missing `^i-` ID as `""` (the writer backfills later). This "be liberal in what you accept" stance is why the grammar has both a glyph *and* a token for status: the glyph keeps it readable/diffable as a normal markdown checklist, the token carries the richer 6-state vocabulary. The parser reconciles them with "explicit token wins."
+
+---
+
+<!-- insight:c4d15dae828b | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T01:07:12.227Z -->
+## ★ Insight
+This codebase has a deliberate single-source-of-truth pattern for feature flags: the `FeatureFlagKey` union in `types.ts` is the authority, and `FEATURE_FLAG_KEYS` (array) + `FEATURE_FLAG_META` (UI metadata) must be kept in lockstep with it. Adding a key in three coordinated places — rather than one — is the price of getting compile-time exhaustiveness in `getFlag()` *and* an auto-rendered Settings toggle *and* the `/api/config` validator, all for free.
+
+---
+
+<!-- insight:d070a2c58573 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T00:31:50.869Z -->
+## ★ Insight
+The Codex P2 was the same worktree/overlay tension from earlier, surfacing one layer deeper than I'd traced. When I checked call-sites in Phase A2, I looked at who calls `appendInsights` *externally* (API routes, sync route — all parent paths) and concluded canonicalization was a safe no-op. I missed its *internal* caller, `syncInsightsFromSessions`, which scans a worktree's sessions and appends to that worktree's file. The lesson: "who calls this" must include callers within the same module, not just the public API surface — and an automated reviewer with no scope blinders caught exactly what my call-site trace skipped.
+
+---
+
+<!-- insight:f92003ea0da9 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-28T00:27:03.635Z -->
+## ★ Insight
+**This is the additive-only tension surfacing at a layer I missed.** Unlike `appendTodosToFile`/`toggleStepInFile` (only ever called with explicit parent paths), `appendInsights` has an *internal* caller — `syncInsightsFromSessions` — that legitimately extracts a **worktree's own** session insights and must write them to the **worktree's** `INSIGHTS.md` to feed the overlay we agreed to keep. Canonicalizing that writer fights the very feature PR1 chose to preserve. The right fix isn't to patch the symptom — it's to **not canonicalize `appendInsights` at all**: it has no worktree-cwd write path that benefits (insights come from conversation extraction, not an MCP bridge), and its scanner caller needs the path it was given. Canonicalization stays on the two writers that actually have future worktree-cwd callers.
+
+---
+
+<!-- insight:37a0b1cd26b8 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T23:38:21.694Z -->
+## ★ Insight
+The standout result: the parallel review caught that **a "new" file silently re-forked a bug that was already fixed elsewhere.** `isInside` had been written, hardened against the `..foo` edge case, and unit-tested in `template/pathSafety.ts` — but because I wrote a fresh copy from first principles, I reproduced the naive version. This is the strongest argument for the reuse pass: duplication isn't just bloat, it's *bug-fix drift* — fixes don't propagate to copies that don't exist yet at fix-time. The other three findings were quality polish; this one was reuse preventing a regression.
+
+---
+
+<!-- insight:9406aaa24d5c | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T22:22:44.515Z -->
+## ★ Insight
+The interesting outcome: **PR1's most valuable change is the one with zero runtime effect today.** A2 is a pure no-op for every current caller — but it converts a *convention* ("API routes happen to pass canonical paths") into an *invariant enforced at the writer* ("a Minder writer cannot touch a worktree planning copy"). That's the difference between code that's correct-by-accident and correct-by-construction, and it's what makes the Phase 2 MCP write-bridge safe before a line of it is written. The discovery that the day-old sync feature already solved the *reconciliation* half is what let us ship this as purely additive instead of a risky teardown.
+
+---
+
+<!-- insight:c6019d9d577d | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T22:14:18.090Z -->
+## ★ Insight
+**`path.resolve()` in the helper would silently break the writers' existing tests.** My A1 helper did `path.resolve(cwd)` on every input. Real callers pass absolute paths (no-op), but test fixtures often pass bare strings like `/test/project` — `path.resolve` would absolute-ize them against the cwd drive, so the writer would call `fs.writeFile` with a *different* path than the test asserts. The fix: return the input **verbatim** in the non-worktree case (which is the overwhelmingly common path), and only synthesize a new path when we actually redirect a worktree. Behavior for non-worktree callers becomes byte-identical to before.
+
+---
+
+<!-- insight:37da03d87518 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T22:11:32.944Z -->
+## ★ Insight
+**A2 is now "future-proofing infra," and that's a legitimate thing to ship.** Since the API always passes canonical paths today, routing the writers through the helper is a no-op *now* — but it makes the invariant *"a Minder writer never touches a worktree planning file"* true by construction, so the Phase 2 MCP tool (which *will* receive a worktree `cwd`) is safe the day it's written, with tests proving it. I'll canonicalize appends (pure correctness) and toggles (defensive); the watcher itself needs no change because its only write path *is* `toggleStepInFile`.
+
+---
+
+<!-- insight:3b1767b8667b | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:37:27.961Z -->
+## ★ Insight
+**Minder's own writers are *already* canonical, and there's a competing mechanism the roadmap predates.** Every API route resolves a slug to the **parent** `project.path` (worktree composite slugs aren't in the projects list — they'd 404). The `worktrees/[slug]/sync` route already *reads* from `wt.worktreePath` but *writes* to `project.path`. So the real planning-fragmentation source isn't Minder — it's **agents editing files directly inside a worktree checkout**, which Minder can't intercept.
+
+---
+
+<!-- insight:7077dba0df1f | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:35:35.198Z -->
+## ★ Insight
+**Canonicalizing *appends* is correctness; canonicalizing *toggles* could be a bug.** Append operations (`appendInsights`, `appendTodosToFile`) from a worktree *must* redirect to the parent — that's the whole point. But the toggle functions act on a **specific line number** that was derived from whatever file the UI displayed. If a toggle is called with a worktree path + a worktree-derived line number, blindly redirecting to the parent file would toggle the *wrong line*. So the right policy depends on what actually drives toggles today — especially the manual-steps dashboard, which surfaces worktree steps via composite slugs.
+
+---
+
+<!-- insight:2d9d8bab864f | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:34:10.163Z -->
+## ★ Insight
+**The config reader is `readConfig()`, not `loadConfig()`** (my plan guessed wrong) — and it reads `.minder.json` from the *Minder server's* `process.cwd()`, not the project being written. That's correct: canonicalization needs *Minder's* configured dev roots to know where parents live. It's TTL-cached (3s), so calling it per-write is cheap.
+
+---
+
+<!-- insight:4d2d135a38ce | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:25:55.907Z -->
+## ★ Insight
+**Where I'm overriding the scout suggestions:** (1) Agent D proposed a *flat* `BoardEntry`; the roadmap §6.4 mandates a *hierarchical* `BoardEpic{issues[]}` / `BoardInfo{epics, inbox, total}` model with status/priority unions and provenance — I follow the roadmap. (2) Both nav and card-badge findings came back *uncertain* (the scout couldn't confirm whether `AppNav` is still a 3-dropdown, and found the Compact badges may not currently render on cards) — so those tasks will say "match the current `/insights` wiring" rather than hardcode a structure that might be stale. (3) The current code uses **custom button tabs** (not Radix `Tabs`) and **inline-style** compacts — newer than the insights exemplar, so I mirror the live convention, not the 2026-04 plan.
+
+---
+
+<!-- insight:b1e8b1085aad | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:23:43.040Z -->
+## ★ Insight
+**The markdown-scanner features don't actually use the DB today.** `/api/insights` (and todos, manual-steps) serve the *cross-project* view straight from the in-memory scan cache — they aggregate `p.insights` from `scanAllProjects()`, never touching SQLite. The DB index is reserved for JSONL-derived data (sessions, usage, agents, skills), ingested by `reconcileAllSessions()` — which the scanner orchestrator pointedly does **not** call. So the roadmap's §6.3 board tables would make the board the *first* markdown feature to get a DB index.
+
+---
+
+<!-- insight:e9f7a79dcf49 | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:22:20.911Z -->
+## ★ Insight
+**Stable IDs must NOT be content hashes.** Agent B suggested mirroring `insightId()` (SHA-256 of content). But the roadmap's whole point for `^e-`/`^i-` IDs is that *"reorder/edit tracks the same item"* — a content hash changes the moment you edit the title, breaking identity. So board IDs need to be **random short slugs** (e.g. base36), generated once and backfilled, never re-derived from content. INSIGHTS can hash-for-dedup because it's append-only and immutable; the board is mutable, so it needs durable surrogate keys. This is the single most important correction to carry into Task 4.
+
+---
+
+<!-- insight:8c2a7c1efe9d | session:41a0763b-0e5b-43e9-806a-b185fc864022 | 2026-06-27T21:17:45.735Z -->
+## ★ Insight
+Two-layer planning is itself a design pattern: the **roadmap doc** (this file) locks *decisions and altitude*; the **phase doc** I'm about to write locks *tasks and file paths*. Keeping them separate means decisions stay stable while task breakdowns can be revised per phase without re-litigating the architecture. I'll mirror that separation rather than rewriting the roadmap.
+
+---
+
+<!-- insight:f3255d8f0cd8 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-27T20:09:55.224Z -->
+## ★ Insight
+This repo has a *documented learning that explicitly argues against `incremental: true`* — it's in the archive we just seeded (`TODO.archive.md`, from Wave 1.1): widening the `HelpSlug` union passed local `pnpm typecheck` but **failed CI**, because tsgo's incremental cache (`tsconfig.tsbuildinfo`) didn't invalidate a file whose bytes hadn't changed, so a cross-file type error was masked locally. The recommended fix was to **drop `incremental: true`**, since the typecheck path runs `--noEmit` and gets no emit-caching benefit — only the staleness risk.
+
+---
+
+<!-- insight:890c9edd69e0 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-27T02:59:36.723Z -->
+## ★ Insight
+The readers are deliberately *separate* from the scan orchestrator — they take a filename and reuse the exact same parser. That preserves the core design decision (active scanners never touch `*.archive.md`, keeping dashboard counts clean) while still letting the UI pull the archive *on demand* when you explicitly ask to see it. Same parser, different filename, different entry point.
+
+---
+
+<!-- insight:5aff11cd0ffe | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-27T02:54:43.754Z -->
+## ★ Insight
+Hand-editing 50+ scattered `[x]` lines out of a 307-line file would be error-prone; a **mechanical partition script** is the correct tool for a one-time data migration — and it's safe because both files are committed, so `git checkout --` restores them instantly if the script misbehaves. I'll assert invariants (open-item count preserved, zero `[x]` left active, all `[x]` preserved in archive) so a bug can't silently lose work.
+
+---
+
+<!-- insight:b198c95b5086 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-27T02:12:31.100Z -->
+## ★ Insight
+**The UI you flagged turned out to be the highest-leverage edit.** `src/lib/setup-content.ts` (rendered by `SetupGuide.tsx`) is what hands the "paste this into your CLAUDE.md" blocks — *and the validator hooks* — to all your **other** projects. So fixing the convention here doesn't just fix project-minder; re-running the Setup Guide in PatchMaven and elsewhere now offers the corrected living-checklist blocks. The generated hooks are format-only and exact-filename-scoped, so `*.archive.md` is exempt with zero hook changes.
+
+---
+
+<!-- insight:f22631d96161 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-27T02:00:53.551Z -->
+## ★ Insight
+The cleanest fix for the watcher is to **extract the new-entry diff into a pure, exported helper** keyed on each entry's header signature (`date|slug|title`) instead of array position. A `Set`-difference is immune to pruning, archiving, and reordering — the exact operations the living-checklist convention introduces — and a pure function is unit-testable without standing up `fs.watch`. That turns an untested, position-fragile side-effect into tested logic.
+
+---
+
+<!-- insight:287381d5077e | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T16:19:23.133Z -->
+## ★ Insight
+Count-based change detection breaks under editing. Archive 2 done entries (10→8) **and** add 1 new one (8→9) in the same edit, and the check `9 > 10` is false — so **the new entry's push/Telegram notification is silently missed**, and `entryCount` resets to 9. It won't crash, but the living-checklist model needs the watcher to diff by **entry identity** (a set of seen header-signatures like `## YYYY-MM-DD HH:MM | slug | title`) instead of count+slice-from-end. Small, clean refactor — but it's mandatory, or you adopt a rule that quietly degrades your own notifications.
+
+---
+
+<!-- insight:48a1c8785bc1 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T03:12:31.624Z -->
+## ★ Insight
+The sequence isn't arbitrary — it follows the **coupling**. The worktree fix and the board touch the *same files and the same canonical-path plumbing*, so they're one body of work, not two. The MCP bridge is tiny but pointless until there's a board to receive items, so it slots right after. Ops and GitHub are the most *independent* surfaces (they read deploy/service/PR signals, not the board), which is exactly why they can move earlier if you'd rather have a quick visible win first.
+
+---
+
+<!-- insight:a6d6e94ecb92 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T03:07:18.104Z -->
+## ★ Insight
+**Routing all writes to the main tree solves visibility AND merge-noise at the same time.** If an agent in a worktree appends its new todo to the *main* repo's `TODO.md` (not the worktree copy), two things happen: (1) Minder shows it **instantly** — no waiting for a merge, no digging through worktree files; and (2) the worktree's own copy of `TODO.md` is *never touched*, so relative to the merge-base it's unchanged — which means when the feature branch eventually merges, git sees no edit there and there's **nothing to conflict**. Main's planning advances freely; the branch's stale copy quietly defers. The fragmentation problem dissolves precisely *because* writes stop going to the worktree.
+
+---
+
+<!-- insight:a2f83b55ec0b | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T02:57:51.862Z -->
+## ★ Insight
+**There's a hybrid that takes the best of A and C.** Storage choice and execution coupling are *separate* axes. You can store the durable backlog as **markdown-in-repo (A)** and still get C's headline benefit — "run this with Claude Code now" — by adding a thin **"promote to task" bridge**: clicking *Run* on a board item creates a row in the existing `tasks.db`/dispatcher (exactly how `delegateTodo()` already turns a `TODO.md` line into a dispatched task today). The durable artifact stays in your repo; only the *ephemeral execution record* lives in the DB. So you don't actually trade durability for executability — you can have both.
+
+---
+
+<!-- insight:54152247a42e | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T02:53:28.236Z -->
+## ★ Insight
+The big surprise: Minder **already has a task *execution* engine** — a background dispatcher (`src/lib/tasks/dispatcher.ts`) that spawns Claude Code via SDK/CLI, with swarms, schedules, emergency-stop, and tasks persisted in a *separate* `~/.minder/tasks.db`. It even has `gsdPlanning` (multi-phase plan tracking from `.planning/`). So you don't need a task *runner* — you need the **high-level human layer above it**: a curated epic/issue board, an ops/runbook view, a GitHub activity surface, and an MCP path for agents to *push* items back. And GitHub is confirmed net-new: today Minder only **text-extracts** PR/ticket URLs from session logs (`prExtractor.ts`, `ticketExtractor.ts`) — there's no live `gh`/API call, which is exactly the gap your Plane comment identifies.
+
+---
+
+<!-- insight:365866e10391 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T02:49:24.786Z -->
+## ★ Insight
+The two desktop apps are **Electron** and Plane is a **heavyweight Django/Postgres/Redis** stack — none are code you'd lift into a Next.js local dashboard. Their value is **data models and concepts**, not implementation. The lucky part: Minder already has ~70% of the substrate. The architecture map showed an existing `cicd.ts` scanner (detects Vercel/Railway/Fly/Render/Netlify/Heroku/Docker), an `envFile.ts` scanner (detects 24 services incl. Supabase/Clerk/Stripe/AWS), a `database` model, write-capable `TODO.md`/`MANUAL_STEPS.md`, an MCP server, **and** an existing `/tasks` + `taskDispatcher` + `/swarms` + `/plans` + `kanban` feature set. So this is mostly *composition + a high-level layer*, not greenfield.
+
+---
+
+<!-- insight:f9ddaf224ae8 | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T02:45:39.442Z -->
+## ★ Insight
+Both repos turn out to be **Electron desktop apps**, so the value isn't code we can lift — it's their **data models and concepts**. Two patterns map almost perfectly onto your request: Cyboflow's *Findings → MCP bridge* (agents push discoveries back to a queue) is exactly your "send a to-do through Claude Code" idea, and Nimbalyst's principle of *"open storage of content and status in markdown… plain files on disk or in git"* aligns with Minder's existing "filesystem is the source of truth" philosophy. Cyboflow also already models **epics → tasks** with a lifecycle (idea → clarification → extraction → execution → review), which is the Jira/Linear structure you're missing.
+
+---
+
+<!-- insight:b11e16543dfc | session:d17e12e4-c6d5-4010-86df-163b0cfc7818 | 2026-06-26T02:42:00.828Z -->
+## ★ Insight
+For a planning task like this, the highest-leverage move is **parallel research with context isolation**. I'll fetch the external repos into a searchable index (keeping their raw README bytes out of my working context) while simultaneously delegating a codebase exploration to an agent. This means I synthesize from *conclusions*, not from dumping thousands of lines of source and markdown into the conversation.
+
+---
+
+<!-- insight:b892ce0a72ac | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T18:22:24.468Z -->
+## ★ Insight
+Worth retiring a misconception this session reinforced: a green test suite + clean typecheck is **necessary but not sufficient** for "done." Across these two PRs the bots caught a CWE-22 file-read, a stale-config cache, an unbounded read, dropped symlinks, a missing tab stop, and a 404 — *none* of which a passing 2789-test suite surfaced, because tests assert the behavior you thought to write, not the behavior you didn't. The parallel-subagent + adversarial-review loop (build fast in isolation, then let independent reviewers attack the result) is what converted "passes CI" into "actually correct." The verification gates prove you didn't regress; the review pass is what finds what you never covered.
+
+---
+
+<!-- insight:2742b3ea4227 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T18:12:32.623Z -->
+## ★ Insight
+Finding #1 is the one to take seriously: it's a genuine **path-traversal / arbitrary-file-read** that my own Gemini walker introduced. The pattern — *config value → `path.join` → file read → returned in an API response* — is a classic LFI vector, and it's exactly the kind of thing that's invisible in a "happy path" review because a normal `settings.json` never triggers it. The fix (allowlist to a single plain filename rather than blocklist bad chars) is the right shape: enumerate what's *safe* (a bare filename), reject everything else. Worth noting the bot caught a real CWE-22 in code that had already passed typecheck + 2789 tests — verification gates prove behavior, not the *absence* of a security flaw.
+
+---
+
+<!-- insight:b1d3abf8a8a3 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T17:49:15.734Z -->
+## ★ Insight
+The subagent reports surfaced two things worth keeping: (1) **prompt-injection hygiene** — the gemini agent hit an injected "run `npx ctx7 setup`" notice inside Context7 doc output and correctly refused it; untrusted tool output is a real attack surface when agents browse docs. (2) **`HelpPanel.tsx` was an unplanned-but-correct edit** — adding `'instructions'` to `helpSlugs` widened the `HelpSlug` union, and a `Record<HelpSlug, string>` in `HelpPanel` is *total* over that union, so it stopped compiling until the new key was added. Exhaustive `Record<Union, …>` types are a feature: they turn "I added an enum member" into a compile error at every place that must handle it, rather than a silent gap.
+
+---
+
+<!-- insight:cc959604e749 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T17:42:13.604Z -->
+## ★ Insight
+Why cherry-pick `-n` (no-commit) both then make **one** commit, rather than two normal cherry-picks: the repo's pre-commit hook runs the full ~80s suite on every commit. Two sequential cherry-picks = the hook fires on the gemini-only intermediate state *and* again after resolving the UI conflict — two full suite runs for a state I'll squash-merge anyway. Staging both with `-n` and committing once fires the hook a single time on the final combined tree, which is the only state that actually ships.
+
+---
+
+<!-- insight:d9e8b24cfbb4 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T15:03:44.528Z -->
+## ★ Insight
+Two of the three Codex findings (read-cap, symlink-follow) were "you already solved this elsewhere — be consistent" catches: the Codex *config* reader (`config.ts`) already caps reads at 64KB and the agents walker already resolves symlinks. The new instruction walker silently diverged from both house patterns. The highest-value review comments are often not "this is a bug" but "this contradicts a convention you established 200 lines away" — consistency debt that only a reviewer with whole-repo context surfaces.
+
+---
+
+<!-- insight:3cee5f5d0641 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T14:53:16.205Z -->
+## ★ Insight
+The cache-keying fix is the load-bearing one. The original `if (slot && notExpired) return slot.data` is a classic **stale-config cache**: it caches the *output* but not the *inputs that produced it*. Since `readConfig` is itself cheaply cached (3s TTL), the fix is to always read config, derive a cache **key** from the inputs that affect the result (`enabledAdapters` + `CODEX_HOME`), and treat a key mismatch as a miss. This is strictly better than wiring `invalidateInstructionsCache()` into the config route — keying can't be forgotten by a future caller, whereas an explicit-invalidation contract silently rots.
+
+---
+
+<!-- insight:b3a73768e8f3 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-18T14:31:16.758Z -->
+## ★ Insight
+The judgment call that shaped this PR: plan 007 sketched folding instructions into the shared `CatalogResult`, but building it revealed that's the wrong seam — instructions are a *different artifact* (prose, no model/tools), and overloading `CatalogResult` would ripple into every agents/skills consumer + the two existing routes. A **dedicated `loadInstructions()` + `/api/instructions`** keeps the blast radius to net-new files. The plan is a hypothesis; the code is the test of it — and recording the "as-built deviation" in `plans/007` keeps the next executor honest.
+
+---
+
+<!-- insight:386fddeea11d | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T17:02:55.151Z -->
+## ★ Insight
+The `/pr-resolve` pass earned its keep on #210: it caught a real regression my own pricing change introduced — `getModelPricing("")` is a **load-bearing Claude sentinel** (the file-parse path's cache-hit "unknown bucket"), and routing it to $0 would have silently under-counted cached Claude costs. The lesson that recurs across this whole effort: a sentinel value (`""`, `"unknown"`) is an API contract — changing a fallback's behavior can break a caller three modules away that the type system never flags.
+
+---
+
+<!-- insight:892ddf1ac8f2 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T12:19:55.139Z -->
+## ★ Insight
+The plan-mode interruption turned out to be a useful forcing function: it stopped the workflow before it could over-build #5, and my verification caught that the agent's reported "3 broken returns at 406/416/422" was a **stale LSP snapshot** — the real file had drifted to a single bad return at line 422. Trusting that report blindly would have produced wrong edits. Sub-agent line numbers are leads, not facts.
+
+---
+
+<!-- insight:0c110adb349f | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T04:09:44.911Z -->
+## ★ Insight
+**Workflow shape decision:** #4 (implement `parseFileWithMeta` on 2 adapters) is mechanical; #5 (generalize the agents/skills indexer to a harness-source abstraction) is M-L with genuine product decisions. I'm structuring this as a per-item `investigate → implement → review` pipeline. Two key safety choices given this Windows machine: (1) **no git worktrees** (the known worktree-corruption bug) — agents edit the shared tree on disjoint file sets (#4=adapters, #5=indexer), so parallel writes can't collide; (2) implement agents **skip the global typecheck** (it races on the shared `tsbuildinfo`) and run only their own vitest file — I run the authoritative typecheck + full suite once at the end.
+
+---
+
+<!-- insight:232f83e4fd87 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T04:01:31.871Z -->
+## ★ Insight
+The fix surfaced a hidden test dependency worth calling out: the keystone's unit test asserted `gpt-5` cost `> 0` — but it only passed *because of the very bug being fixed* (offline `gpt-5` → fabricated Sonnet rate). A test passing for the wrong reason is its own kind of failure. The fix flushed it out, and the assertion now documents the correct behavior (`gpt-5` with no live pricing → `$0`), with deterministic positive-cost coverage moved to a fallback-priceable model.
+
+---
+
+<!-- insight:dc768f627675 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T03:31:33.377Z -->
+## ★ Insight
+The two reviewer bots earned their keep here: both P2 findings (stale rollups on rewrite, source-agnostic `byCategory`) were *latent* bugs my PR activated — the rollup tables predate multi-source data, so they were correct until non-Claude turns started flowing in. Worth remembering for the remaining multi-harness items: anything that reads a pre-aggregated rollup (`daily_costs`, `category_costs`) is a candidate for the same source-blindness.
+
+---
+
+<!-- insight:941760a073fc | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T02:08:15.574Z -->
+## ★ Insight
+This rated "L" effort but landed low-risk because the architecture had already done the hard part: the read layer (`sessionsListFromDb`/`sessionDetailFromDb`) and the aggregator's `bySource` were *built* source-aware but starved of non-Claude rows. The keystone was a **plumbing connection, not a rewrite** — wire one faucet and three downstream surfaces fill on their own. The riskiest part wasn't the new code; it was *not breaking Claude*, which the lean-parallel-path choice sidestepped entirely.
+
+---
+
+<!-- insight:4354c3248034 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T02:03:11.439Z -->
+## ★ Insight
+The prune-test failure was the most valuable signal in this build: it surfaced that my safety guard (`claudeWalkFailed && no adapters → early return`) means a Codex-*only* user who disables Codex won't auto-prune. That's the correct trade-off (never mass-delete on a transient enumeration failure), and now it's documented in a test rather than discovered in production.
+
+---
+
+<!-- insight:575a9e571a59 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-14T01:50:23.774Z -->
+## ★ Insight
+**The cleanest lean path reuses `writeSession` rather than writing SQL.** Instead of duplicating the 40-column INSERT, I'll convert `UsageTurn[]` → the existing `ParsedSession` struct and feed it through the *same* `writeSession` Claude uses. Schema knowledge stays in one place; if a column is added later, both paths get it.
+**Derived metrics come free from existing detectors.** `classifyTurn`, `detectOneShot`, `aggregateWorkMode`, and `applyPricing` all operate on `UsageTurn`/category lists — not Claude-specific raw JSONL — so running them on adapter output gives Codex/Gemini real By-Category, one-shot, work-mode, and cost parity, not just empty shells.
+
+---
+
+<!-- insight:fd356cca6f85 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T22:58:15.469Z -->
+## ★ Insight
+**The adapter interface is leaner than the DB schema.** Claude's ingest reads raw JSONL into a rich `ParsedSession` and writes ~37 session columns + turns + tool_uses + `prompts_fts` + `file_edits` + PRs/tickets. But the adapter contract's `parseFile()` returns only `UsageTurn[]` — a cost/usage-oriented shape (tokens, model, role, `toolCalls[]`, message text). It carries *less* than the full Claude write needs (no `category`, `context_fill`, work-mode %, one-shot detection, FTS offsets).
+
+---
+
+<!-- insight:fb651250dd39 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T22:07:45.523Z -->
+## ★ Insight
+- The file **is gitignored** (so it'd never be committed) and its mtime is **2026-06-08** with **nothing listening on :4100** — this is *stale, persistent corruption* from a crashed dev session 5 days ago, not a live mid-write.
+- The corruption is real: line 252 reads `sync function GET(...)` — the `a` of `async` is gone, and a comment fragment leaked into top-level code. Next 16's tsconfig includes `.next/dev/types/**/*.ts`, so tsgo pulls this garbage in. CI never sees it (fresh checkout has no `.next`), which is why CI is green but your **local pre-commit hook is broken for *any* commit** until `.next` is cleaned.
+
+---
+
+<!-- insight:2011682198b7 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T20:46:47.025Z -->
+## ★ Insight
+- `validatePeriod` canon = `{24h, today, 7d, 30d, all}`; aliases `week→7d`, `month→30d`; **anything else → `"30d"`**. So the header's "invalid → 30d" claim is *true* but untested.
+- The absent-param path is `params.get("period")` (=`null`) `|| "30d"` → `validatePeriod("30d")`. The route **never** passes `""` to `validatePeriod`, so the `// validatePeriod("") returns "30d"` comment misdescribes the mechanism (even though the result coincidentally matches).
+- Bonus worth pinning: `LEGACY_ALIASES` is a `Map` *specifically* so `?period=__proto__` can't return an inherited value (PR #103 hardening). A characterization test locking that in has real value.
+
+---
+
+<!-- insight:1b3c3494e24a | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T20:37:55.039Z -->
+## ★ Insight
+- This is the 4th time the IDE's `<new-diagnostics>` contradicted the committed state. The pattern: the LSP indexes the file when `git checkout … -- tests/api/` first drops the *original* (bare-cast) version in, then the executor edits it, but the LSP doesn't re-index before the snapshot fires. The line-number mismatch (105 vs committed 103) is the tell.
+- `as unknown as T` is the sanctioned TS "double assertion" — `unknown` is the universal supertype *and* is assertable to anything, so it bypasses the overlap check that blocks a direct `object as Promise<…>`. The mock stays synchronous on purpose; `await <non-thenable>` returns the value unchanged, so runtime behavior is identical.
+
+---
+
+<!-- insight:d68da000448c | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T20:09:19.667Z -->
+## ★ Insight
+- Post-004, `stop()` becomes `async stop(slug): Promise<DevServerInfo | undefined>`. So `ReturnType<typeof processManager.stop>` flips from `DevServerInfo | undefined` to `Promise<DevServerInfo | undefined>`.
+- 005's test casts a plain object `{status, slug} as ReturnType<typeof processManager.stop>`. A `X as Y` cast compiles only if one type is assignable to the other. Pre-004 that holds (`DevServerInfo` ⊇ `{status,slug}`); **post-004 it does not** (`Promise<…>` and a bare object don't overlap) → tsgo error *"neither type sufficiently overlaps."*
+- The executor correctly fixed the **runtime** concern (awaiting a sync value is harmless) but missed the **compile-time** one. So **005-as-written only typechecks on a base without 004** — confirming the README's "sequence 004 before 005" dependency was real and load-bearing.
+
+---
+
+<!-- insight:ca95cce20cc2 | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T20:06:09.515Z -->
+## ★ Insight
+- **Local `main` (`1b45d2b`) is stale vs `origin/main` (`d28f65b`)** — origin already has the squash-merges of #202 and #203. That's fine: all four advisor branches forked from `1b45d2b`, and GitHub PR diffs use the *three-dot* (merge-base..head) diff, so 003/004/006 will show clean single-change diffs against origin/main even without rebasing.
+- **003/004/006 have parent `1b45d2b` → independent.** Only **005 (`42a8cfa`) is stacked on 003** (`parent=9de6967`), so its raw diff to main would double-show 003's change.
+- **Nothing is pushed yet** — origin has no `advisor/*` branches.
+
+---
+
+<!-- insight:99fedffa1aad | session:86f2039d-3aac-43c2-bc67-9b066191db73 | 2026-06-13T15:05:12.516Z -->
+## ★ Insight
+This repo is unusually self-aware: TODO.md is a *direction goldmine* (mostly-shipped items mined from reference repos), and there's already an open self-reported finding about `tsconfig.tsbuildinfo` incremental cache causing local-vs-CI typecheck divergence — and `tsconfig.json` is currently dirty in the working tree. That's a recon signal worth verifying during the audit, not assuming.
+
+---
+
 <!-- insight:4a22f108ec36 | session:8cfc57ec-b27d-4c22-b88a-4139690433ed | 2026-09-06T16:43:53.436Z -->
 ## ★ Insight
 Two findings that change the work:

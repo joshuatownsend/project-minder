@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The Windows installer no longer fails with a locked `better_sqlite3.node`. It waits for Project Minder's server to stop, and closes it if it doesn't. Other Node programs are left alone.
+- Upgrading on Windows no longer leaves pages from the previous version in place. Pages saved while the old version ran, such as Setup, were still shown after an upgrade.
 - Two plugins with the same name from different marketplaces no longer share agent, skill and invocation counts on the Plugins page.
 - The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
 - Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.

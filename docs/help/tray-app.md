@@ -19,6 +19,8 @@ Download the installer for your platform from [GitHub Releases](https://github.c
 **First-run steps:**
 1. Download and run the installer for your OS.
 2. On Windows with SmartScreen warning: click "More info" → "Run anyway" (unsigned installers trigger this).
+
+**Installing over a running copy (Windows).** The installer closes the tray app and waits for its server to stop, which can take up to 40 seconds. Installers up to 1.16.22 don't wait, so they can fail with "Error opening file for writing" on `better_sqlite3.node`. If that happens, quit the tray app, end the `node.exe` that runs from the `Project Minder Tray` folder in Task Manager, and click **Retry**.
 3. Launch the tray app from your applications menu or system tray.
 4. A tray icon appears immediately; click "Open Dashboard" to access the web UI.
 

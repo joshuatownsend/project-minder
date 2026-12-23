@@ -179,8 +179,10 @@ try {
   const archivePath = path.join(tmp, plan.archiveName);
   writeFileSync(archivePath, archiveBuf);
 
-  // Extract. Windows Node archives are .zip → PowerShell's Expand-Archive
-  // (always present, and unlike Git-bash's GNU `tar` it actually reads zip).
+  // Extract. Windows Node archives are .zip → the `tar.exe` that ships with
+  // Windows, which reads zip. By full path, because Git Bash puts a GNU `tar`
+  // that can't first on PATH. Not Expand-Archive: started from PowerShell 7, as
+  // on GitHub's runners, Windows PowerShell loads 7's Archive module and fails.
   // macOS/Linux Node archives are .tar.gz → system `tar`. Both are run with
   // cwd=tmp and a RELATIVE archive name: an absolute Windows path like
   // `C:\…\node.zip` makes GNU tar treat the `C:` as a remote `host:path`.
@@ -188,13 +190,8 @@ try {
   const res =
     plan.platform === "win32"
       ? spawnSync(
-          "powershell",
-          [
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            `Expand-Archive -Path '${plan.archiveName}' -DestinationPath . -Force`,
-          ],
+          path.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"),
+          ["-xf", plan.archiveName],
           { stdio: "inherit", cwd: tmp }
         )
       : spawnSync("tar", ["-xzf", plan.archiveName], {
