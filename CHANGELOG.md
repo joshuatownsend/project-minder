@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The Plugins page shows mods: plugins that run their own code inside Claude Code. They carry a badge, have their own filter, and expand to show what their code uses and what it can block or change.
+- The Plugins page also lists plugins it used to miss: those in `~/.claude/skills/`, those synced from claude.ai, and the ones built into Claude Code. Remarks from Claude Code, such as a plugin that isn't loaded because another has the same name, appear when a row is expanded, and plugins that are on but skipped are marked `not loaded`.
+- `GET /api/plugins/cli` and `GET /api/plugins/access?id=`, which serve what only the `claude` command knows. `GET /api/plugins` rows gain `origin`, `mod`, `description` and `sourceLabel`.
 - **Archive finished** button on a project's TODOs and Manual Steps tabs. It previews what will move, then moves finished work and its details to the archive file.
 - `setupExcluded` in `.minder.json`: folder names the Setup page must never change.
 
@@ -20,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Two plugins with the same name from different marketplaces no longer share agent, skill and invocation counts on the Plugins page.
 - The recommended hooks approved every file edit they saw, which skipped Claude Code's permission prompt. The new check never approves anything.
 - Worktrees in `.claude/worktrees/` and `~/.codex/worktrees/` are now recognized, so planning writes from them go to the main checkout and items found only there are shown.
 - Costs now include advisor calls. Claude Code records them apart from the turn's own token counts, so Minder left them out entirely. Each call is priced at the advisor model's rates and added to the turn that made it, in both storage backends. By-model breakdowns show it under the model that made the call, and token totals still leave advisor tokens out.

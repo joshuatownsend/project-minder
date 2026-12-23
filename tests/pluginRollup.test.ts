@@ -5,6 +5,10 @@ vi.mock("@/lib/userConfigCache", () => ({ getUserConfig: vi.fn() }));
 vi.mock("@/lib/indexer/catalog", () => ({ loadCatalog: vi.fn() }));
 vi.mock("@/lib/data/index", () => ({ getAgentUsage: vi.fn(), getSkillUsage: vi.fn() }));
 vi.mock("@/lib/scanner/pluginMcp", () => ({ readPluginScopeMcp: vi.fn() }));
+vi.mock("@/lib/plugins/unregistered", () => ({
+  readUnregisteredPlugins: vi.fn(async () => ({ rows: [], modsDisabled: false })),
+  readModModules: vi.fn(async () => []),
+}));
 
 import { getUserConfig } from "@/lib/userConfigCache";
 import { loadCatalog } from "@/lib/indexer/catalog";
@@ -105,6 +109,34 @@ describe("loadPluginRollup", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].agentCount).toBe(2);
     expect(rows[0].skillCount).toBe(1);
+  });
+
+  it("marks every mod as stopped when disableAllHooks is set", async () => {
+    setupMocks({ plugins: [makePlugin("mod", "/p/mod"), makePlugin("plain")] });
+    const { loadPluginRollup } = await freshRollup();
+    const reader = await import("@/lib/plugins/unregistered");
+    vi.mocked(reader.readModModules).mockResolvedValueOnce(["./register.ts"]);
+    vi.mocked(reader.readUnregisteredPlugins).mockResolvedValueOnce({ rows: [], modsDisabled: true });
+    const rows = await loadPluginRollup();
+    expect(rows.map((r) => r.mod)).toEqual([{ modules: ["./register.ts"], stopped: true }, undefined]);
+  });
+
+  it("keeps same-named plugins from different marketplaces apart", async () => {
+    const from = (marketplace: string) => ({ provenance: { kind: "marketplace-plugin", marketplace } });
+    setupMocks({
+      plugins: [
+        { ...makePlugin("vercel", "/p/a"), marketplace: "one" },
+        { ...makePlugin("vercel", "/p/b"), marketplace: "two" },
+      ],
+      agents: [
+        { ...makeAgent("a1", "vercel"), ...from("one") },
+        { ...makeAgent("a2", "vercel"), ...from("two") },
+        { ...makeAgent("a3", "vercel"), ...from("two") },
+      ],
+    });
+    const { loadPluginRollup } = await freshRollup();
+    const rows = await loadPluginRollup();
+    expect(rows.map((r) => [r.plugin.marketplace, r.agentCount])).toEqual([["one", 1], ["two", 2]]);
   });
 
   it("sums invocations for agents and skills belonging to the plugin", async () => {

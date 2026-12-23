@@ -189,7 +189,7 @@ async function readPluginsInfo(
   return { plugins };
 }
 
-async function readBlocklist(filePath: string): Promise<string[]> {
+export async function readBlocklist(filePath: string): Promise<string[]> {
   try {
     const raw = await fs.readFile(filePath, "utf-8");
     const doc = tryParseJsonc<{ plugins?: Array<{ plugin?: unknown }> }>(raw);
