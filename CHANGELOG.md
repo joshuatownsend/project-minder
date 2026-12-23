@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-23
+
+*New planning rules on the Setup page, a safe preview before Apply changes anything, and an **Archive finished** button. The Plugins page shows mods and every plugin Claude Code loads, costs count advisor calls and workflow agents, and upgrading on Windows no longer fails on a locked file or keeps showing old pages.*
+
 ### Added
 
 - The Plugins page shows mods: plugins that run their own code inside Claude Code. They carry a badge, have their own filter, and expand to show what their code uses and what it can block or change.
