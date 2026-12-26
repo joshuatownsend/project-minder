@@ -155,6 +155,51 @@ describe.skipIf(!driverAvailable)("data façade — getSessionDetail backend par
     expect(result.detail!.subagents[0].metaSourced).toBe(false);
   });
 
+  it("both backends return the same session events, and link only sessions on this machine", async () => {
+    const projectsDir = path.join(tmpHome, ".claude", "projects");
+    const here = "11111111-1111-2222-3333-444455556666";
+    const gone = "22222222-1111-2222-3333-444455556666";
+    const cont = (timestamp: string, id: string) =>
+      ({ type: "continued-in", timestamp, continuedInSessionId: id }) as unknown as JsonlEntry;
+    await writeJsonl(path.join(projectsDir, "C--dev-app-x", `${SESSION_ID}.jsonl`), [
+      userTurn("2026-04-15T10:00:00Z", 'why does {"type":"frame-link"} appear?'),
+      {
+        type: "system", subtype: "scheduled_task_fire", timestamp: "2026-04-15T10:00:01Z",
+        content: "Running scheduled task", prompt: "check the queue",
+      } as unknown as JsonlEntry,
+      assistantTurn("2026-04-15T10:00:02Z", "claude-sonnet-4-5", "Checked"),
+      cont("2026-04-15T10:00:03Z", here),
+      cont("2026-04-15T10:00:04Z", gone),
+    ]);
+    await writeJsonl(path.join(projectsDir, "C--dev-app-y", `${here}.jsonl`), [
+      userTurn("2026-04-15T10:00:05Z", "carry on"),
+      assistantTurn("2026-04-15T10:00:06Z", "claude-sonnet-4-5", "Done"),
+    ]);
+
+    process.env.MINDER_USE_DB = "0";
+    const { facade: fileFacade } = await reloadModules();
+    const file = await fileFacade.getSessionDetail(SESSION_ID);
+    const fileQuiet = await fileFacade.getSessionDetail(here);
+    expect(file.meta.backend).toBe("file");
+
+    process.env.MINDER_USE_DB = "1";
+    const { facade: dbFacade, conn, mig, ingest } = await reloadModules();
+    expect((await mig.initDb()).available).toBe(true);
+    assertReconcileClean(
+      await ingest.reconcileAllSessions((await conn.getDb())!, { projectsDir, recordRun: "reconcile" })
+    );
+    const db = await dbFacade.getSessionDetail(SESSION_ID);
+    expect(db.meta.backend).toBe("db");
+
+    expect(db.detail!.events).toEqual(file.detail!.events);
+    expect(db.detail!.events!.map((e) => [e.kind, e.sessionId])).toEqual([
+      ["scheduled_task", undefined],
+      ["continued", here],
+      ["continued", undefined],
+    ]);
+    expect(fileQuiet.detail!.events).toBeUndefined();
+  });
+
   it("falls back to file-parse when the session isn't indexed", async () => {
     await setupFixture();
     process.env.MINDER_USE_DB = "1";

@@ -317,6 +317,22 @@ export interface TimelineEvent {
   toolUseId?: string;
 }
 
+/**
+ * Something that happened to a session rather than in it: a scheduled task
+ * firing, a model switch after a refusal, a continuation elsewhere, a published
+ * artifact. See `src/lib/sessions/sessionEvents.ts`.
+ */
+export interface SessionEvent {
+  kind: "scheduled_task" | "model_switch" | "continued" | "artifact";
+  timestamp: string;
+  label: string;
+  detail?: string;
+  /** `artifact`: the claude.ai page. */
+  url?: string;
+  /** `continued`: the session that took over. Absent when it isn't on this machine. */
+  sessionId?: string;
+}
+
 export interface FileOperation {
   path: string;
   operation: string;
@@ -382,6 +398,8 @@ export interface SubagentInfo {
 
 export interface SessionDetail extends SessionSummary {
   timeline: TimelineEvent[];
+  /** In time order. Absent when the transcript records none. */
+  events?: SessionEvent[];
   fileOperations: FileOperation[];
   subagents: SubagentInfo[];
   /**

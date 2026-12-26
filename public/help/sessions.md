@@ -328,6 +328,15 @@ Chronological list of all events: user prompts, assistant responses, tool calls,
 
 **Replay scrubber** — a slider above the event list lets you scrub through the session as if rewinding a recording. Drag left to hide later events and see what the conversation looked like at any earlier point. The counter shows the current position (e.g. `47 / 184`). Click **Reset** to return to the full view. Pure client-side; no refetch required.
 
+**Session events** appear between turns, set off by dashed lines, when Claude Code recorded something that happened to the session itself:
+
+- **Scheduled task** — a scheduled task or `/loop` wakeup ran, with the prompt it sent when that was recorded.
+- **Model switch** — a model refused a request and Claude Code moved to another one. Both models are named.
+- **Continued in another session** — links to that session when its transcript is on this machine.
+- **Artifact** — a page was published to claude.ai, or updated later in the session. The title links to it.
+
+Events come from the original transcript each time you open the session, so they are missing if the file has been deleted or is over 50 MB. They are not counted in the number on the Timeline tab. Claude Code sessions only.
+
 **Retry cycle highlights** — when the session contains Edit/Write → Bash(test) → re-Edit patterns (the structural signature of Claude trying, verifying, and retrying), each event within those cycles is highlighted with an amber left border. The scrubber bar also shows a count badge (e.g. `2 retry cycles`) when any are detected. This makes it easy to identify where Claude had to course-correct.
 
 ### Tools

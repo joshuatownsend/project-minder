@@ -18,6 +18,8 @@ import { loadEngagementReportFromSql } from "./engagementFromDb";
 import { getIndexBuildState, isRebuildInProgress } from "@/lib/db/indexerRuns";
 import type { EngagementConfig, EngagementReport } from "@/lib/engagement/types";
 import { loadSessionDetailFromDb } from "./sessionDetailFromDb";
+import { indexedSessionPath } from "./indexedSessionPath";
+import { readSessionEvents } from "@/lib/scanner/sessionEventReader";
 import { loadSessionsListFromDb } from "./sessionsListFromDb";
 import { loadAgentUsageFromDb } from "./agentsUsageFromDb";
 import { loadSkillUsageFromDb } from "./skillsUsageFromDb";
@@ -984,7 +986,17 @@ export async function getSessionDetail(idOrSlug: string): Promise<SessionDetailR
   // HTTP route and the `get-session` MCP tool both call this). Best-effort:
   // a missing/malformed record is null.
   if (result.detail) {
-    result.detail.sessionMeta = (await getSessionMeta(result.detail.sessionId)) ?? undefined;
+    const { sessionId, source } = result.detail;
+    // Session events live only in Claude Code transcripts, so other adapters
+    // skip the read. Same seam as the metadata: both backends get one answer.
+    const [sessionMeta, events] = await Promise.all([
+      getSessionMeta(sessionId),
+      (source ?? "claude") === "claude"
+        ? readSessionEvents(sessionId, { indexedPath: indexedSessionPath })
+        : [],
+    ]);
+    result.detail.sessionMeta = sessionMeta ?? undefined;
+    result.detail.events = events.length > 0 ? events : undefined;
   }
   return result;
 }

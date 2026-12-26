@@ -57,7 +57,7 @@ The server registers ~39 tools and ~12 resources covering every major Project Mi
 | `get-usage-by-category` | 13-category work breakdown |
 | `get-one-shot-stats` | Retry-cycle / one-shot rates |
 | `list-sessions` | SessionSummary list with filters |
-| `get-session` | Full SessionDetail (timeline, file ops, subagents) |
+| `get-session` | Full SessionDetail (timeline, session events, file ops, subagents) |
 | `search-sessions` | FTS search across titles and prompts |
 
 ### Read tools — agents, skills, manual steps, insights
