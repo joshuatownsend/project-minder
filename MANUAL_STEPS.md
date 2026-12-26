@@ -1,24 +1,5 @@
 
 
-## 2026-10-03 18:00 | slow-boot | Verify the clean-shutdown marker and single quick_check after installing the #588 fix (PR #601)
-
-- [x] After the release containing PR #601 is installed, do a graceful tray Quit (or restart from the tray), then check `~/.minder/index.db.clean`
-  Its mtime/`closedAt` should be the moment of the stop. Before the fix it was stuck at 2026-09-30 13:14Z because a slow `ingest` disposer spent the whole 5 s shutdown budget and the `sqlite` close was skipped. Also check `minder.log`: the `shutdown initiated` block should end with `disposer ok` for `sqlite`, no `skipped (shutdown budget exhausted)` lines.
-  Result 2026-10-04 (v1.16.4): tray Quit at 11:52:58Z wrote `index.db.clean` (`closedAt` 11:52:58.921Z) 160 ms later; its size/mtime match `index.db`, WAL gone, so the next boot trusts it. Every disposer `ok` (`ingest` 53 ms, `sqlite` 94 ms). The next boots skipped the check: `db: probed` 1.2 s and 0.02 s (was 95 s), worker `initDb` 14-16 ms (was 31,401 ms), boot complete +43 s (was +151 s). First `/api/health` 200 came ~68 s after server start (port open at +2 s); the ~65 s project scan is now the longest remaining piece.
-- [x] After an UNCLEAN stop (reboot, or `taskkill /F`), confirm only ONE `quick_check` runs at the next boot
-  In `minder.log` the `watcher armed after N ms` line's `phaseMs.initDb` should be near 0 (it was 31,401 ms at the 2026-10-03 16:42 EDT boot, when the worker repeated the server's 95 s scan). `db: probed` (the server's own check) will still be slow after an unclean stop — that is expected until the tray handles Windows session end (not yet built).
-  Result 2026-10-04 (v1.16.4): `Stop-Process -Force` on the server (PID 58232, 12:51:35Z) wrote no shutdown lines; the tray supervisor restarted it within ~2.4 s. Boot with a stale marker and a 6 MB WAL: the server's own check ran (`db: probed` 28.7 s, warm cache), the worker's did not (`initDb` **19 ms**, was 31,401 ms). DB healthy (`quarantineRuns` 0), 0 warn/error lines, ingest native, `crashesLastHour` 0. First `/api/health` answer ~110 s after server start (quick_check 28.7 s + scan ~50 s, event loop blocked) versus ~68 s after a graceful stop. Not tested: the cold-cache reboot case, where the server's check still takes ~95 s. Side finding: `eventsHandled` jumped to 8,666 within ~90 s of arming from access-time bumps, filed as #604.
-- [x] Decide on the follow-up: make a start-menu reboot run the graceful stop
-  A reboot never reaches the server's disposers (the tray prevents implicit exits and does not handle Windows session end), so the marker still goes stale on every reboot. Needs a Rust change in `src-tauri/src/main.rs` / `supervisor.rs`, with a ~6 s stop window.
-  Decided 2026-10-15: built on branch `fix/tray-session-end` (`src-tauri/src/session_end.rs`).
-- [ ] After the release with the session-end fix is installed, sign out of Windows (or restart), sign back in, and check the log
-  The tray only gets the fix once the update is installed. The first sign-out after that is the test.
-  In `~/.minder/logs/minder.log` the last lines before the gap should be `shutdown requested via stdin control channel` and `shutdown complete`. `~/.minder/index.db.clean` `closedAt` should match the sign-out time.
-  The next start's `db: probed` line should show `ms` under 1000 (it was 112,632 after the 2026-10-15 Windows Update restart).
-  If it is still slow, Node exited before the tray stopped it. In that case report the last log lines.
-
----
-
 ## 2026-07-18 16:00 | wsl-integration | Bring the Ubuntu-26.04 WSL projects + sessions into the dashboard
 
 - [x] Restart your running Minder server after the WSL PRs merge (#307/#308 + multi-home)
@@ -37,6 +18,7 @@
   `git config --global --add safe.directory '%(prefix)///wsl.localhost/Ubuntu-26.04/home/josh/printing-press/library/*'`
   Run from Windows (Git 2.55 supports the `/*` glob). Without it, WSL projects show no git
   metadata (Git's dubious-ownership protection) — everything else works.
+  Why manual: it relaxes a Git safety check for your whole Windows account, so it needs your yes. An agent can run it once you agree.
 
 ---
 
@@ -48,7 +30,8 @@
   and ensure "Read and write permissions" is selected.
 
 - [ ] **Enable "Require code scanning results" after first CodeQL run**
-  GitHub → Settings → Branches → `main-protection` → Code scanning → add CodeQL rule
-  Do this only AFTER the CodeQL workflow has completed at least one successful run.
+  GitHub → Settings → Rules → `main-protection` → Require code scanning results → add CodeQL
+  The CodeQL workflow now passes on `main` (last checked 2026-12-26), so nothing blocks this.
+  Why manual: it changes what can merge to `main`, so it needs your yes. An agent can make the change once you agree.
 
 ---

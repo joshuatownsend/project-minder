@@ -193,7 +193,7 @@ Plan: `docs/superpowers/plans/2026-07-19-signing-updater-release.md`.
 Start the two account items FIRST — Azure validation can take up to 20 business days and is
 the critical path. The updater work (free) can proceed in parallel while you wait.
 
-- [ ] Sign up for **Azure Artifact Signing** and complete individual identity validation
+- [x] Sign up for **Azure Artifact Signing** and complete individual identity validation (parked 2026-09-02, not done: signing waits until other people use the app)
   ~$9.99/month. Renamed from "Trusted Signing" in Jan 2026.
   Individuals are **US + Canada only** — you qualify (US).
   Validation needs: government photo ID (passport / driver's license / state ID) **and** a
@@ -204,14 +204,14 @@ the critical path. The updater work (free) can proceed in parallel while you wai
   See: https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart
   Do NOT buy an EV certificate — since 2024 it no longer grants instant SmartScreen
   reputation and costs ~4× more for no benefit. (Tauri's own docs are stale on this.)
-- [ ] Create an **Apple Developer ID Application** certificate (not App Store)
+- [x] Create an **Apple Developer ID Application** certificate (not App Store) (parked 2026-09-02, not done: signing waits until other people use the app)
   Uses your existing Apple Developer Program membership ($99/yr).
   Export as `.p12`, then base64-encode it for CI.
-- [ ] Create an **App Store Connect API key** for notarization
+- [x] Create an **App Store Connect API key** for notarization (parked 2026-09-02, not done: signing waits until other people use the app)
   Preferred over Apple ID + app-specific password, which ties builds to one person's
   account permissions. Download the `.p8` — Apple only lets you download it once.
   You'll need the Issuer ID and Key ID alongside it.
-- [ ] Add the GitHub Actions secrets once both accounts are validated
+- [x] Add the GitHub Actions secrets once both accounts are validated (parked 2026-09-02, not done: signing waits until other people use the app)
   Windows (OIDC preferred): `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`
   and the `Trusted Signing Certificate Profile Signer` role assignment.
   macOS: `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
@@ -362,5 +362,27 @@ the critical path. The updater work (free) can proceed in parallel while you wai
 - [x] Optional: confirm a real write is still seen live
   Re-run the lag probe (transcript size vs `sessions.byte_offset`) or just watch `eventsHandled` rise while a Claude Code session is active; the index should still lag a write by well under the 30 s sweep (v1.16.4 measured a median of 265 ms).
   Result 2026-10-05: this session's own transcript writes moved `eventsHandled` 0 -> 12 within ~15 s, then it held at 12 across three further reads with no writes: real writes are counted, reads are not.
+
+---
+
+## 2026-10-03 18:00 | slow-boot | Verify the clean-shutdown marker and single quick_check after installing the #588 fix (PR #601)
+
+> archived 2026-12-26: every step was already checked off
+
+- [x] After the release containing PR #601 is installed, do a graceful tray Quit (or restart from the tray), then check `~/.minder/index.db.clean`
+  Its mtime/`closedAt` should be the moment of the stop. Before the fix it was stuck at 2026-09-30 13:14Z because a slow `ingest` disposer spent the whole 5 s shutdown budget and the `sqlite` close was skipped. Also check `minder.log`: the `shutdown initiated` block should end with `disposer ok` for `sqlite`, no `skipped (shutdown budget exhausted)` lines.
+  Result 2026-10-04 (v1.16.4): tray Quit at 11:52:58Z wrote `index.db.clean` (`closedAt` 11:52:58.921Z) 160 ms later; its size/mtime match `index.db`, WAL gone, so the next boot trusts it. Every disposer `ok` (`ingest` 53 ms, `sqlite` 94 ms). The next boots skipped the check: `db: probed` 1.2 s and 0.02 s (was 95 s), worker `initDb` 14-16 ms (was 31,401 ms), boot complete +43 s (was +151 s). First `/api/health` 200 came ~68 s after server start (port open at +2 s); the ~65 s project scan is now the longest remaining piece.
+- [x] After an UNCLEAN stop (reboot, or `taskkill /F`), confirm only ONE `quick_check` runs at the next boot
+  In `minder.log` the `watcher armed after N ms` line's `phaseMs.initDb` should be near 0 (it was 31,401 ms at the 2026-10-03 16:42 EDT boot, when the worker repeated the server's 95 s scan). `db: probed` (the server's own check) will still be slow after an unclean stop — that is expected until the tray handles Windows session end (not yet built).
+  Result 2026-10-04 (v1.16.4): `Stop-Process -Force` on the server (PID 58232, 12:51:35Z) wrote no shutdown lines; the tray supervisor restarted it within ~2.4 s. Boot with a stale marker and a 6 MB WAL: the server's own check ran (`db: probed` 28.7 s, warm cache), the worker's did not (`initDb` **19 ms**, was 31,401 ms). DB healthy (`quarantineRuns` 0), 0 warn/error lines, ingest native, `crashesLastHour` 0. First `/api/health` answer ~110 s after server start (quick_check 28.7 s + scan ~50 s, event loop blocked) versus ~68 s after a graceful stop. Not tested: the cold-cache reboot case, where the server's check still takes ~95 s. Side finding: `eventsHandled` jumped to 8,666 within ~90 s of arming from access-time bumps, filed as #604.
+- [x] Decide on the follow-up: make a start-menu reboot run the graceful stop
+  A reboot never reaches the server's disposers (the tray prevents implicit exits and does not handle Windows session end), so the marker still goes stale on every reboot. Needs a Rust change in `src-tauri/src/main.rs` / `supervisor.rs`, with a ~6 s stop window.
+  Decided 2026-10-15: built on branch `fix/tray-session-end` (`src-tauri/src/session_end.rs`).
+- [x] After the release with the session-end fix is installed, sign out of Windows (or restart), sign back in, and check the log
+  The tray only gets the fix once the update is installed. The first sign-out after that is the test.
+  In `~/.minder/logs/minder.log` the last lines before the gap should be `shutdown requested via stdin control channel` and `shutdown complete`. `~/.minder/index.db.clean` `closedAt` should match the sign-out time.
+  Result 2026-12-26: confirmed from the logs of two Windows restarts on 2026-12-22 (00:00:29Z and 16:26:27Z). Each time `minder.log` shows `shutdown requested via stdin control channel` and `shutdown complete` in the same second as the Windows restart event.
+  The next start's `db: probed` line should show `ms` under 1000 (it was 112,632 after the 2026-10-15 Windows Update restart).
+  If it is still slow, Node exited before the tray stopped it. In that case report the last log lines.
 
 ---
