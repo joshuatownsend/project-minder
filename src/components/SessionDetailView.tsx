@@ -1092,6 +1092,7 @@ export function SessionDetailView({ sessionId }: { sessionId: string }) {
               }}>
                 <SessionTimeline
                   timeline={data.timeline}
+                  events={data.events}
                   sessionStart={data.startTime}
                   sessionId={data.sessionId}
                   cutoffIndex={replayIndex}

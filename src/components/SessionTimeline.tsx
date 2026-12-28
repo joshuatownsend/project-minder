@@ -1,8 +1,10 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { TimelineEvent } from "@/lib/types";
-import { User, Bot, Wrench, Brain, AlertCircle, ChevronDown, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import type { SessionEvent, TimelineEvent } from "@/lib/types";
+import { User, Bot, Wrench, Brain, AlertCircle, ChevronDown, ChevronRight, CalendarClock, ArrowLeftRight, ArrowRight, FileText } from "lucide-react";
+import { mergeSessionEvents } from "@/lib/sessions/sessionEvents";
 import { parseMarkdown, hasCodeFence } from "@/lib/markdown";
 import { formatToolArgs } from "@/lib/usage/toolArgFormatter";
 import type { RetrySpan } from "@/lib/usage/retryDetector";
@@ -15,6 +17,13 @@ const EVENT_CONFIG: Record<EventType, { icon: typeof User; color: string; bg: st
   tool_use:  { icon: Wrench,       color: "var(--accent)",             bg: "var(--accent-bg)" },
   thinking:  { icon: Brain,        color: "var(--text-muted)",         bg: "transparent" },
   error:     { icon: AlertCircle,  color: "var(--status-error-text)",  bg: "var(--status-error-bg)" },
+};
+
+const SESSION_EVENT_ICON: Record<SessionEvent["kind"], typeof User> = {
+  scheduled_task: CalendarClock,
+  model_switch: ArrowLeftRight,
+  continued: ArrowRight,
+  artifact: FileText,
 };
 
 function formatOffset(timestamp: string | undefined, sessionStart: string | undefined): string {
@@ -301,22 +310,57 @@ function TimelineItem({ event, sessionStart, sessionId, isRetry }: {
   );
 }
 
+// A thin marker between turns, so it doesn't read as part of the conversation.
+function SessionEventRow({ event, sessionStart }: { event: SessionEvent; sessionStart?: string }) {
+  const Icon = SESSION_EVENT_ICON[event.kind];
+  const linkStyle = { color: "var(--accent)", textDecoration: "underline", textUnderlineOffset: "2px" };
+  return (
+    <div
+      data-session-event={event.kind}
+      style={{
+        display: "flex", gap: "10px", padding: "6px 8px", margin: "4px 0 6px",
+        borderTop: "1px dashed var(--border-default)",
+        borderBottom: "1px dashed var(--border-default)",
+      }}
+    >
+      <Icon aria-hidden style={{ width: "13px", height: "13px", flexShrink: 0, marginTop: "3px", color: "var(--text-secondary)" }} />
+      <div style={{ flex: 1, minWidth: 0, fontSize: "0.75rem", lineHeight: 1.5, color: "var(--text-secondary)", overflowWrap: "anywhere" }}>
+        {event.url ? (
+          <a href={event.url} target="_blank" rel="noopener noreferrer" style={linkStyle}>{event.label}</a>
+        ) : event.sessionId ? (
+          <Link href={`/sessions/${event.sessionId}`} style={linkStyle}>{event.label}</Link>
+        ) : (
+          event.label
+        )}
+        <span style={{ marginLeft: "8px", fontFamily: "var(--font-mono)", fontSize: "0.62rem", color: "var(--text-muted)" }}>
+          {formatOffset(event.timestamp, sessionStart)}
+        </span>
+        {event.detail && (
+          <div style={{ color: "var(--text-muted)", whiteSpace: "pre-wrap" }}>{event.detail}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SessionTimeline({
   timeline,
+  events,
   sessionStart,
   sessionId,
   cutoffIndex,
   retrySpans = [],
 }: {
   timeline: TimelineEvent[];
+  events?: SessionEvent[];
   sessionStart?: string;
   sessionId?: string;
   cutoffIndex?: number;
   retrySpans?: RetrySpan[];
 }) {
-  const visibleEvents = useMemo(
-    () => (cutoffIndex !== undefined ? timeline.slice(0, cutoffIndex + 1) : timeline),
-    [timeline, cutoffIndex],
+  const rows = useMemo(
+    () => mergeSessionEvents(timeline, events, cutoffIndex),
+    [timeline, events, cutoffIndex],
   );
 
   const retryIndices = useMemo(() => {
@@ -328,20 +372,24 @@ export function SessionTimeline({
     return s;
   }, [retrySpans]);
 
-  if (visibleEvents.length === 0) {
+  if (rows.length === 0) {
     return <p style={{ fontSize: "0.78rem", color: "var(--text-muted)", textAlign: "center", padding: "32px 0" }}>No timeline events.</p>;
   }
   return (
     <div>
-      {visibleEvents.map((event, i) => (
-        <TimelineItem
-          key={i}
-          event={event}
-          sessionStart={sessionStart}
-          sessionId={sessionId}
-          isRetry={retryIndices?.has(i) ?? false}
-        />
-      ))}
+      {rows.map((row, i) =>
+        row.type === "session" ? (
+          <SessionEventRow key={`event-${i}`} event={row.event} sessionStart={sessionStart} />
+        ) : (
+          <TimelineItem
+            key={row.index}
+            event={row.event}
+            sessionStart={sessionStart}
+            sessionId={sessionId}
+            isRetry={retryIndices?.has(row.index) ?? false}
+          />
+        ),
+      )}
     </div>
   );
 }

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The session timeline shows session events between turns: scheduled tasks and `/loop` wakeups, a switch to another model after a refusal, a continuation in another session, and artifacts published to claude.ai. They are read from the transcript when a session is opened, so there is no re-index. `GET /api/sessions/[sessionId]` and the `get-session` MCP tool return them as `events`.
+
 ## [1.17.0] - 2026-12-23
 
 *New planning rules on the Setup page, a safe preview before Apply changes anything, and an **Archive finished** button. The Plugins page shows mods and every plugin Claude Code loads, costs count advisor calls and workflow agents, and upgrading on Windows no longer fails on a locked file or keeps showing old pages.*

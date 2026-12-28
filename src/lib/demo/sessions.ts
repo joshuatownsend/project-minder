@@ -1,6 +1,7 @@
 import type {
   SessionSummary,
   SessionDetail,
+  SessionEvent,
   SessionStatus,
   TimelineEvent,
   FileOperation,
@@ -772,6 +773,34 @@ function buildTimeline(seed: SessionSeed, nowMs: number): TimelineEvent[] {
   return events;
 }
 
+/** One session shows every kind of event; the rest have none, as most real ones do. */
+function buildEvents(seed: SessionSeed, nowMs: number): SessionEvent[] | undefined {
+  if (seed.id !== "demo-aurora-commerce-1") return undefined;
+  const at = (fraction: number) =>
+    new Date(nowMs - seed.startOffset + seed.durationMs * fraction).toISOString();
+  return [
+    {
+      kind: "scheduled_task",
+      timestamp: at(0.15),
+      label: "Running scheduled task",
+      detail: "Check the webhook retry queue and report anything stuck.",
+    },
+    {
+      kind: "model_switch",
+      timestamp: at(0.3),
+      label: "Switched from claude-opus-5-5 to claude-opus-4-8",
+      detail: "The first model refused the request.",
+    },
+    { kind: "artifact", timestamp: at(0.6), label: "Published Webhook retry report", url: "https://claude.ai/artifacts" },
+    {
+      kind: "continued",
+      timestamp: at(1.05),
+      label: "Continued in another session",
+      sessionId: "demo-aurora-commerce-2",
+    },
+  ];
+}
+
 function buildFileOperations(seed: SessionSeed, nowMs: number): FileOperation[] {
   const start = nowMs - seed.startOffset;
   const span = Math.max(1, seed.durationMs);
@@ -823,6 +852,7 @@ export function demoSessionDetail(idOrSlug: string, nowMs: number): SessionDetai
   const detail: SessionDetail = {
     ...summary,
     timeline: buildTimeline(seed, nowMs),
+    events: buildEvents(seed, nowMs),
     fileOperations: buildFileOperations(seed, nowMs),
     subagents: buildSubagents(seed, nowMs),
   };
