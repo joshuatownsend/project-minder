@@ -33,7 +33,8 @@ import {
   findMcpByKey,
   makeHookKey,
 } from "./unitKey";
-import { extractHookScriptRefs } from "./applyHook";
+import { extractHookScriptRefs, toSettingsHook } from "./applyHook";
+import { commandText } from "../hooks/describeHook";
 
 export interface CreateLiveTemplateArgs {
   slug: string;
@@ -228,7 +229,7 @@ async function saveAsSnapshotUnchecked(
       const entry = findHookByKey(allEntries, u.key);
       if (!entry) continue;
       const inv0 = entry.commands[0];
-      for (const ref of extractHookScriptRefs(inv0.command)) referencedScripts.add(ref);
+      for (const ref of extractHookScriptRefs(commandText(inv0))) referencedScripts.add(ref);
 
       const eventArr = built[entry.event] ?? [];
       let group = eventArr.find((g) => g.matcher === entry.matcher);
@@ -236,12 +237,7 @@ async function saveAsSnapshotUnchecked(
         group = entry.matcher ? { matcher: entry.matcher, hooks: [] } : { hooks: [] };
         eventArr.push(group);
       }
-      const invocationObj: Record<string, unknown> = {
-        type: inv0.type,
-        command: inv0.command,
-      };
-      if (typeof inv0.timeout === "number") invocationObj.timeout = inv0.timeout;
-      group.hooks.push(invocationObj);
+      group.hooks.push(toSettingsHook(inv0));
       built[entry.event] = eventArr;
     }
     bundleSettings.hooks = built;

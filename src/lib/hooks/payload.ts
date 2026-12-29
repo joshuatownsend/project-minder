@@ -5,9 +5,8 @@
  * and never throws; returns `null` on shape mismatch (the route logs and
  * keeps the envelope-level event).
  *
- * Scope: the 9 hook events the project already enumerates in
- * `HookEventName` (PreToolUse, PostToolUse, UserPromptSubmit,
- * Notification, Stop, SubagentStop, PreCompact, SessionStart, SessionEnd).
+ * Scope: every event in `HookEventName`. The ones Minder reads fields from get
+ * a typed variant; the rest fall through to `GenericHookPayload`.
  * Claude Code v2.1.145 added `background_tasks` and `session_crons`
  * arrays to Stop / SubagentStop — captured here as `unknown[]` because
  * the public hooks doc doesn't yet publish the inner shape (we'll tighten
@@ -85,6 +84,26 @@ export interface SubagentStopPayload extends BasePayload {
   sessionCrons?: unknown[];
 }
 
+export interface InterruptPayload extends BasePayload {
+  kind: "Interrupt";
+  /** `user`, `session` or `system`. */
+  source?: string;
+  /** `stop`, `permission_denied`, `rewind` or `other`. */
+  reason?: string;
+  /** `terminal` or `client`. */
+  via?: string;
+}
+
+export interface ModelSwitchPayload extends BasePayload {
+  kind: "PreModelSwitch" | "PostModelSwitch";
+  fromModel?: string;
+  toModel?: string;
+  /** `command`, `picker`, `sdk`; PostModelSwitch adds `auto` and `resume`. */
+  source?: string;
+  contextTokens?: number;
+  estimatedCacheWriteUsd?: number;
+}
+
 export interface PreCompactPayload extends BasePayload {
   kind: "PreCompact";
   /** `manual` for `/compact`, `auto` for context-window-full auto-compact. */
@@ -153,6 +172,8 @@ export type HookPayload =
   | SessionStartPayload
   | SessionEndPayload
   | DirectoryAddedPayload
+  | InterruptPayload
+  | ModelSwitchPayload
   | GenericHookPayload;
 
 // Field-extraction helpers (`str`/`bool`/`num`/`arr`) live in `@/lib/coerce` —
@@ -240,6 +261,27 @@ export function parseHookPayload(
         lastAssistantMessage: str(body.last_assistant_message),
         backgroundTasks: arr(body.background_tasks),
         sessionCrons: arr(body.session_crons),
+      };
+
+    case "Interrupt":
+      return {
+        kind: "Interrupt",
+        ...base,
+        source: str(body.source),
+        reason: str(body.reason),
+        via: str(body.via),
+      };
+
+    case "PreModelSwitch":
+    case "PostModelSwitch":
+      return {
+        kind: eventName,
+        ...base,
+        fromModel: str(body.from_model),
+        toModel: str(body.to_model),
+        source: str(body.source),
+        contextTokens: num(body.context_tokens),
+        estimatedCacheWriteUsd: num(body.estimated_cache_write_usd),
       };
 
     case "PreCompact": {

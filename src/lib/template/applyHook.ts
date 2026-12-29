@@ -3,6 +3,7 @@ import path from "path";
 import {
   ApplyResult,
   ConflictPolicy,
+  HookCommand,
   HookEntry,
 } from "../types";
 import { tryParseJsonc } from "../scanner/util/jsonc";
@@ -13,6 +14,7 @@ import {
   withFileLock,
 } from "./atomicFs";
 import { makeHookKey } from "./unitKey";
+import { commandText } from "../hooks/describeHook";
 import { PathSafetyError, assertContained, assertNotLink } from "./pathSafety";
 
 interface ApplyHookArgs {
@@ -54,6 +56,15 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     );
   }
   const invocation = entry.commands[0];
+  // Exec-form hooks keep their script path in `args`, so the path checks and
+  // the script copy below have to look there as well as at `command`.
+  const rawArgs = invocation.options?.args;
+  const fullInvocation = commandText(invocation);
+  const sameInvocation = (h: unknown) =>
+    typeof h === "object" &&
+    h !== null &&
+    (h as { command?: unknown }).command === invocation.command &&
+    JSON.stringify((h as { args?: unknown }).args ?? []) === JSON.stringify(rawArgs ?? []);
 
   const targetSettingsPath = path.join(targetProjectPath, ".claude", "settings.json");
   const warnings: string[] = [];
@@ -65,7 +76,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
   }
 
   // Reject literal absolute paths into the source root (would silently break in target).
-  const projPathCheck = checkSourceRootPath(invocation.command, sourceRootForRejection);
+  const projPathCheck = checkSourceRootPath(fullInvocation, sourceRootForRejection);
   if (projPathCheck) {
     return errorResult("PROJECT_PATH_IN_SOURCE", projPathCheck);
   }
@@ -79,7 +90,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
   }
 
   // Resolve referenced hook scripts from the source's hooks dir.
-  const scriptRefs = extractHookScriptRefs(invocation.command);
+  const scriptRefs = extractHookScriptRefs(fullInvocation);
   const scriptCopies: { from: string; to: string }[] = [];
   for (const ref of scriptRefs) {
     const from = path.join(sourceHooksDir, ref);
@@ -134,12 +145,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     let existed = false;
     if (matcherGroup) {
       const existingHooks = ensureArray(matcherGroup.hooks);
-      existed = existingHooks.some(
-        (h) =>
-          typeof h === "object" &&
-          h !== null &&
-          (h as { command?: unknown }).command === invocation.command
-      );
+      existed = existingHooks.some(sameInvocation);
     }
 
     if (existed && conflict === "skip") {
@@ -152,11 +158,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
       );
     }
 
-    const newInvocation: Record<string, unknown> = {
-      type: invocation.type,
-      command: invocation.command,
-    };
-    if (typeof invocation.timeout === "number") newInvocation.timeout = invocation.timeout;
+    const newInvocation = toSettingsHook(invocation);
 
     const newEventArr = [...eventArr];
     if (matcherGroup) {
@@ -164,13 +166,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
       const existingHooks = ensureArray(matcherGroup.hooks);
       let newHooks: unknown[];
       if (existed && conflict === "overwrite") {
-        newHooks = existingHooks.map((h) =>
-          typeof h === "object" &&
-          h !== null &&
-          (h as { command?: unknown }).command === invocation.command
-            ? newInvocation
-            : h
-        );
+        newHooks = existingHooks.map((h) => (sameInvocation(h) ? newInvocation : h));
       } else if (existed && conflict === "merge") {
         newHooks = existingHooks;
       } else {
@@ -202,7 +198,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
         `${action} key=${targetKey}\n` +
         `event: ${entry.event}\n` +
         `matcher: ${entry.matcher ?? "(none)"}\n` +
-        `invocation: ${invocation.command}\n` +
+        `invocation: ${fullInvocation}\n` +
         (scriptCopies.length > 0
           ? `referenced scripts: ${scriptCopies.map((s) => path.basename(s.to)).join(", ")}\n`
           : "");
@@ -265,6 +261,16 @@ export function extractHookScriptRefs(invocation: string): string[] {
     }
   }
   return [...refs];
+}
+
+/** The hook object as Claude Code's settings file holds it, with every setting it was read with. */
+export function toSettingsHook(c: HookCommand): Record<string, unknown> {
+  return {
+    ...c.options,
+    type: c.type,
+    command: c.command,
+    ...(typeof c.timeout === "number" ? { timeout: c.timeout } : {}),
+  };
 }
 
 function ensureArray(v: unknown): unknown[] {

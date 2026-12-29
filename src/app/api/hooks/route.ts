@@ -29,7 +29,7 @@ const VALID_EVENTS = new Set<string>(HOOK_EVENT_NAMES);
  *
  * This used to be "anything that isn't a Notification", which was true while
  * Minder accepted only nine events — every one of them sat in the main turn
- * loop. Widening the accepted set to all 31 broke that premise: `FileChanged`,
+ * loop. Widening the accepted set to every event broke that premise: `FileChanged`,
  * `TeammateIdle`, `TaskCompleted`, `ConfigChange`, `CwdChanged` and
  * `InstructionsLoaded` are passive or asynchronous and can arrive while a
  * *different* task in the same project is still showing a permission prompt.
@@ -54,6 +54,7 @@ const RESPONSE_EVENTS = new Set<string>([
   "PostToolUseFailure",
   "PostToolBatch",
   "Stop",
+  "Interrupt",
   "StopFailure",
   "SubagentStop",
   "PreCompact",

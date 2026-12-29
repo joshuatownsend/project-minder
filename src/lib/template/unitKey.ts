@@ -45,7 +45,8 @@ export function mcpKey(server: { name: string }): string {
  *  files are authored.
  */
 export function explodeHookCommands(entry: HookEntry): HookEntry[] {
-  if (entry.commands.length <= 1) return [entry];
+  if (entry.commands.length === 1) return [entry];
+  // An entry without a shell command yields nothing: there is no command to copy.
   return entry.commands.map((c) => ({ ...entry, commands: [c] }));
 }
 

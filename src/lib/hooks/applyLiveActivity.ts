@@ -17,7 +17,11 @@ import type { HookEventName } from "@/lib/types";
 
 const USER_SETTINGS_PATH = path.join(os.homedir(), ".claude", "settings.json");
 
-/** Events we register by default when the user installs Project Minder hooks. */
+/**
+ * Events we register by default when the user installs Project Minder hooks.
+ * Leave newer events (`Interrupt` needs Claude Code 2.1.335) out: an older
+ * version meets an unknown event name with a warning dialog at every start.
+ */
 export const DEFAULT_HOOK_EVENTS: HookEventName[] = [
   "SessionStart",
   "UserPromptSubmit",

@@ -32,7 +32,7 @@ const ScreenshotToCodePlayground = dynamic(
   () => import("./ScreenshotToCodePlayground").then((m) => m.ScreenshotToCodePlayground),
   { ssr: false },
 );
-import { Pill, inlineCode, mutedMono, commandPreview, fileBasename, ProjectSharedHookChip, type PillTone } from "./config/primitives";
+import { Pill, inlineCode, mutedMono, HookSummary, fileBasename, ProjectSharedHookChip, type PillTone } from "./config/primitives";
 import { ApplyUnitButton } from "./ApplyUnitButton";
 import { CopyInvocationButton } from "@/components/CopyInvocationButton";
 import { computeEffectiveMcp, computeEffectiveHooks, type EffectiveState } from "@/lib/effectiveConfig";
@@ -351,14 +351,11 @@ function HooksList({
         >
           <Pill tone="info">{h.event}</Pill>
           <span style={{ flex: 1, minWidth: 0, fontSize: "0.72rem", display: "inline-flex", gap: "6px", alignItems: "center", overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>
-            {h.matcher && <code style={inlineCode}>{h.matcher}</code>}
-            <span style={{ color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {commandPreview(h.commands[0]?.command, h.commands.length)}
-            </span>
+            <HookSummary hook={h} />
           </span>
           {h.source === "local" && <LocalScopeBadge />}
           {hookState && <EffectiveBadge state={hookState} />}
-          {h.projectSlug ? (
+          {h.commands.length === 0 ? null : h.projectSlug ? (
             <ApplyUnitButton
               unit={{ kind: "hook", key: h.unitKey }}
               source={{ kind: "project", slug: h.projectSlug }}
@@ -372,7 +369,7 @@ function HooksList({
               compact
             />
           ) : null}
-          {isToggleableHookSource(h.source) && (
+          {h.commands.length > 0 && isToggleableHookSource(h.source) && (
             <HookToggleButton
               hookId={h.unitKey}
               scope={h.source}

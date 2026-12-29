@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { parseFrontmatter } from "./parseFrontmatter";
 import { resolveProvenance } from "./provenance";
+import { parseAgentSettings, parseNameList } from "./agentSettings";
 import { getPrimaryClaudeHome } from "@/lib/claudeHome";
 import type { AgentEntry, CatalogSource, ProvenanceContext } from "./types";
 
@@ -28,16 +29,7 @@ function makeAgentEntry(
   const slug = path.basename(filePath, ".md");
   const name = typeof rawName === "string" && rawName ? rawName : slug;
 
-  const rawTools = fm.tools ?? fm["allowed-tools"];
-  let tools: string[] | undefined;
-  if (typeof rawTools === "string") {
-    tools = rawTools
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean);
-  } else if (Array.isArray(rawTools)) {
-    tools = rawTools.map(String);
-  }
+  const tools = parseNameList(fm.tools ?? fm["allowed-tools"]);
 
   const prefix = opts.pluginName ?? opts.projectSlug ?? "user";
   const id = `agent:${source}:${prefix}:${opts.relPath ?? slug}`;
@@ -74,6 +66,7 @@ function makeAgentEntry(
     tools,
     color: typeof fm.color === "string" ? fm.color : undefined,
     emoji: typeof fm.emoji === "string" ? fm.emoji : undefined,
+    settings: parseAgentSettings(fm),
     provenance,
     // Home-borne entries only: a project's `.claude/agents` travels with the
     // repo, so it has no home to be keyed by.

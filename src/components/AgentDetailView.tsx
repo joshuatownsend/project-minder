@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "./ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { ProvenanceBadge, ProvenanceDetails } from "./ProvenanceBadge";
+import { agentSettingLabels } from "@/lib/agentSettingLabels";
 import { ItemUsageBreakdown } from "./ItemUsageBreakdown";
 import {
   BackLink,
@@ -111,6 +112,9 @@ export function AgentDetailView({ id }: Props) {
             {entry.tools && entry.tools.length > 0 && (
               <MetaPill label="tools" value={`${entry.tools.length}`} title={entry.tools.join(", ")} />
             )}
+            {agentSettingLabels(entry).map((s) => (
+              <MetaPill key={s.key} label={s.label} value={s.value} title={s.title} />
+            ))}
             {entry.category && <MetaPill label="category" value={entry.category} />}
             {(() => {
               const chip = formatProjectedContextCost(entry.projectedContextCost);

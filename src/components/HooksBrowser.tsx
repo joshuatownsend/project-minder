@@ -6,7 +6,8 @@ import { Search, Webhook } from "lucide-react";
 import Link from "next/link";
 import { useHooks } from "@/hooks/useHooks";
 import { useDisabledHooks } from "@/hooks/useDisabledHooks";
-import { Pill, inlineCode, commandPreview, ProjectSharedHookChip } from "./config/primitives";
+import { Pill, HookSummary, ProjectSharedHookChip } from "./config/primitives";
+import { describeHook } from "@/lib/hooks/describeHook";
 import { ApplyUnitButton } from "./ApplyUnitButton";
 import { HookToggleButton } from "./HookToggleButton";
 import { DisabledHooksSection } from "./DisabledHooksSection";
@@ -50,7 +51,7 @@ export function HooksBrowser() {
     if (sourceFilter !== "all" && h.source !== sourceFilter) return false;
     if (query) {
       const q = query.toLowerCase();
-      const text = [h.event, h.matcher ?? "", h.commands[0]?.command ?? "", h.projectName ?? ""].join(" ").toLowerCase();
+      const text = [h.event, h.matcher ?? "", describeHook(h).typeLabel ?? "", ...describeHook(h).lines, h.projectName ?? ""].join(" ").toLowerCase();
       if (!text.includes(q)) return false;
     }
     return true;
@@ -316,19 +317,10 @@ export function HooksBrowser() {
                       textOverflow: "ellipsis",
                     }}
                   >
-                    {h.matcher && <code style={inlineCode}>{h.matcher}</code>}
-                    <span
-                      style={{
-                        color: "var(--text-secondary)",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                      }}
-                    >
-                      {commandPreview(h.commands[0]?.command, h.commands.length)}
-                    </span>
+                    <HookSummary hook={h} />
                   </span>
                   {h.source === "local" && <LocalScopeBadge />}
-                  {h.projectSlug ? (
+                  {h.commands.length === 0 ? null : h.projectSlug ? (
                     <ApplyUnitButton
                       unit={{ kind: "hook", key: h.unitKey }}
                       source={{ kind: "project", slug: h.projectSlug }}
@@ -342,7 +334,7 @@ export function HooksBrowser() {
                       compact
                     />
                   ) : null}
-                  {isToggleableHookSource(h.source) && (
+                  {h.commands.length > 0 && isToggleableHookSource(h.source) && (
                     <HookToggleButton
                       hookId={h.unitKey}
                       scope={h.source}

@@ -1,6 +1,6 @@
 import { promises as fs } from "fs";
 import path from "path";
-import { HookCommand, HookEntry, HookSource, HooksInfo } from "../types";
+import { HookCommand, HookEntry, HookHandler, HookSource, HooksInfo } from "../types";
 import { tryParseJsonc } from "./util/jsonc";
 
 /**
@@ -54,9 +54,17 @@ export function extractHookEntries(
 
       const matcher = typeof e.matcher === "string" ? e.matcher : undefined;
       const commands = normalizeCommands(e.hooks);
-      if (commands.length === 0) continue;
+      const handlers = normalizeHandlers(e.hooks);
+      if (commands.length === 0 && handlers.length === 0) continue;
 
-      out.push({ event, matcher, commands, source, sourcePath });
+      out.push({
+        event,
+        matcher,
+        commands,
+        ...(handlers.length > 0 ? { handlers } : {}),
+        source,
+        sourcePath,
+      });
     }
   }
 
@@ -69,14 +77,62 @@ function normalizeCommands(value: unknown): HookCommand[] {
 
   for (const cmd of value) {
     if (!cmd || typeof cmd !== "object") continue;
-    const c = cmd as { type?: unknown; command?: unknown; timeout?: unknown };
-    if (typeof c.command !== "string" || c.command.length === 0) continue;
+    const { type, command, timeout, ...options } = cmd as Record<string, unknown>;
+    if (type !== undefined && type !== "command") continue;
+    if (typeof command !== "string" || command.length === 0) continue;
     out.push({
       type: "command",
-      command: c.command,
-      timeout: typeof c.timeout === "number" ? c.timeout : undefined,
+      command,
+      timeout: typeof timeout === "number" ? timeout : undefined,
+      ...(Object.keys(options).length > 0 ? { options } : {}),
     });
   }
 
   return out;
+}
+
+function normalizeHandlers(value: unknown): HookHandler[] {
+  if (!Array.isArray(value)) return [];
+  const out: HookHandler[] = [];
+
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const h = item as Record<string, unknown>;
+    if (typeof h.type !== "string" || h.type === "command") continue;
+    const summary = summarizeHandler(h);
+    if (summary === undefined) continue;
+    out.push({
+      type: h.type,
+      summary,
+      timeout: typeof h.timeout === "number" ? h.timeout : undefined,
+    });
+  }
+
+  return out;
+}
+
+/** Undefined when a known type lacks the field Claude Code requires of it. */
+function summarizeHandler(h: Record<string, unknown>): string | undefined {
+  const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  switch (h.type) {
+    case "http": {
+      const url = text(h.url);
+      return url === undefined ? undefined : redactUrl(url);
+    }
+    case "mcp_tool": {
+      const server = text(h.server);
+      const tool = text(h.tool);
+      return server && tool ? `${server} / ${tool}` : undefined;
+    }
+    case "prompt":
+    case "agent":
+      return text(h.prompt)?.slice(0, 300);
+    default:
+      return "";
+  }
+}
+
+/** Webhook URLs often carry a token in the query or the user part, so neither is kept. */
+function redactUrl(url: string): string {
+  return url.replace(/[?#][\s\S]*$/, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
 }

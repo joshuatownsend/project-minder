@@ -35,6 +35,13 @@ export function demoUserConfig(): UserConfig {
           commands: [{ type: "command", command: "pnpm exec prettier --write $CLAUDE_FILE" }],
         },
         {
+          event: "PostModelSwitch",
+          source: "user",
+          sourcePath: `${DEMO_HOME}\\settings.json`,
+          commands: [],
+          handlers: [{ type: "http", summary: "https://hooks.example.com/model-switch", timeout: 5 }],
+        },
+        {
           event: "SessionStart",
           source: "user",
           sourcePath: `${DEMO_HOME}\\settings.json`,

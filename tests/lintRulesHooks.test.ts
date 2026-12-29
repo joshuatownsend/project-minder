@@ -17,6 +17,12 @@ function makeEntry(
 }
 
 describe("hook/no-timeout", () => {
+  it("gives its advice in seconds, the unit Claude Code reads", () => {
+    const [f] = runHookRules([makeEntry("PostToolUse", [{ command: "notify" }])]);
+    expect(f.fix).toContain("(seconds)");
+    expect(f.fix).not.toContain("5000");
+  });
+
   it("returns no findings when all commands have timeouts", () => {
     const entries = [makeEntry("PreToolUse", [{ command: "lint", timeout: 5000 }])];
     const findings = runHookRules(entries).filter((f) => f.code === "hook/no-timeout");

@@ -103,7 +103,9 @@ export function MarkAsTemplateModal({ project, onClose }: Props) {
           : [];
 
         const hooks: HookEntry[] = (configData?.hooks ?? []).filter(
-          (h: { projectSlug?: string }) => h.projectSlug === project.slug
+          // Only shell-command hooks can be copied into a template.
+          (h: HookEntry & { projectSlug?: string }) =>
+            h.projectSlug === project.slug && h.commands.length > 0
         );
         const mcp: McpServer[] = (configData?.mcp ?? []).filter(
           (m: { projectSlug?: string }) => m.projectSlug === project.slug
