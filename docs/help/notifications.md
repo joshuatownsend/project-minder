@@ -59,7 +59,7 @@ Rules live in **Settings → Notifications → Rules**. Start from a suggested r
 | `tool.durationMs` | `PostToolUse` | Numeric — use **is greater than**. |
 | `prompt` | `UserPromptSubmit` | Text you submitted. |
 | `message` | `Notification`, `SubagentStop` | Claude Code's own notification text. |
-| `model` | `SessionStart` | |
+| `model` | `SessionStart`, `PreModelSwitch`, `PostModelSwitch` | On a switch, the model being switched to. |
 | `agentType` | `SubagentStop` | |
 
 A rule whose field is absent from an event never fires — so a `prompt` rule is silently skipped on a tool call rather than matching an empty string.

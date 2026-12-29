@@ -9,6 +9,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - The session timeline shows session events between turns: scheduled tasks and `/loop` wakeups, a switch to another model after a refusal, a continuation in another session, and artifacts published to claude.ai. They are read from the transcript when a session is opened, so there is no re-index. `GET /api/sessions/[sessionId]` and the `get-session` MCP tool return them as `events`.
+- `POST /api/hooks` and notification rules accept the four newest hook events: `Interrupt`, `PreModelSwitch`, `PostModelSwitch` and `PreSkillShellCommand`. An interrupt ends a session's turn as a stop does, and a rule's `model` field matches the model being switched to. Minder's own hook install does not add these events, because older Claude Code versions warn about them.
+- The Hooks page, the Config page and a project's Config tab list HTTP, MCP tool, prompt and agent hooks, which were left out before. They are read-only, and only the host of a URL is shown. Command hooks show their arguments, `if` condition, and whether they run in the background or once.
+- The Agents page shows the settings an agent declares, such as effort, max turns, `omitClaudeMd` and `autoCompactWindow`. `GET /api/agents` and the `list-agents` and `get-agent` MCP tools return them as `settings`.
+
+### Fixed
+
+- Copying a hook to another project, or into a template, keeps its arguments, conditions and other settings. Values in `env` are left blank to fill in. Only the command and timeout were copied before, so a hook that relied on `args` arrived broken. The preview shows exactly what will be written.
+- Two hooks that run the same command with different arguments or `if` conditions are told apart, so copying or disabling one no longer picks the other.
+- The warning about a hook without a timeout said the value is in milliseconds. It is in seconds.
 
 ## [1.17.0] - 2026-12-23
 

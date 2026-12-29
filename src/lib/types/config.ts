@@ -57,10 +57,8 @@ export type FeatureFlagKey =
  * event the rule validator happily accepts, so a rule targeting it can be saved
  * and can never fire. Both now derive from this array.
  *
- * Transcribed from the hooks reference (checked 2026-08-06). Minder had 9 of
- * the 31 documented events, so a hook wired to any of the other 22 — `PostCompact`,
- * `SubagentStart`, `PermissionDenied`, `FileChanged` — was rejected with a 400 at
- * the ingest route. Accepting an event is cheap and independent of modelling its
+ * Transcribed from the hooks reference (checked 2026-12-28, 35 events). An event
+ * missing here is rejected with a 400 at the ingest route. Accepting an event is cheap and independent of modelling its
  * payload in detail: see `HookPayload` for which ones get typed fields and which
  * are captured generically.
  */
@@ -69,6 +67,7 @@ export const HOOK_EVENT_NAMES = [
   "Setup",
   "UserPromptSubmit",
   "UserPromptExpansion",
+  "PreSkillShellCommand",
   "PreToolUse",
   "PermissionRequest",
   "PermissionDenied",
@@ -83,6 +82,7 @@ export const HOOK_EVENT_NAMES = [
   "TaskCompleted",
   "Stop",
   "StopFailure",
+  "Interrupt",
   "TeammateIdle",
   "InstructionsLoaded",
   "ConfigChange",
@@ -93,6 +93,8 @@ export const HOOK_EVENT_NAMES = [
   "WorktreeRemove",
   "PreCompact",
   "PostCompact",
+  "PreModelSwitch",
+  "PostModelSwitch",
   "Elicitation",
   "ElicitationResult",
   "SessionEnd",

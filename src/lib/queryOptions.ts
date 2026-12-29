@@ -58,6 +58,7 @@ export interface AgentRow {
     tools?: string[];
     color?: string;
     emoji?: string;
+    settings?: import("@/lib/indexer/types").AgentSettings;
     provenance: Provenance;
     isSymlink?: boolean;
     realPath?: string;

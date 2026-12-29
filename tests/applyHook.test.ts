@@ -338,3 +338,74 @@ describe("applyHook — user-scope source (V5)", () => {
     expect(result.error?.code).toBe("PROJECT_PATH_IN_SOURCE");
   });
 });
+
+describe("applyHook — hook settings beyond command and timeout", () => {
+  const withArgs = (args: string[], extra: Record<string, unknown> = {}) =>
+    entry("node", { commands: [{ type: "command", command: "node", timeout: 5, options: { args, ...extra } }] });
+  const apply = (e: HookEntry, conflict: "skip" | "overwrite" = "skip") =>
+    applyHook({
+      entry: e,
+      sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
+      sourceRootForRejection: sourceProj,
+      targetProjectPath: targetProj,
+      conflict,
+    });
+  const written = async () => {
+    const doc = (await readSettings(path.join(targetProj, ".claude", "settings.json"))) as {
+      hooks: { PostToolUse: { hooks: unknown[] }[] };
+    };
+    return doc.hooks.PostToolUse[0].hooks;
+  };
+
+  it("copies them, along with a script named only in args", async () => {
+    await fs.mkdir(path.join(sourceProj, ".claude", "hooks"), { recursive: true });
+    await fs.writeFile(path.join(sourceProj, ".claude", "hooks", "g.mjs"), "x");
+    const args = ["${CLAUDE_PROJECT_DIR}/.claude/hooks/g.mjs"];
+    expect((await apply(withArgs(args, { async: true, if: "Edit(*.ts)" }))).ok).toBe(true);
+    expect(await written()).toEqual([
+      { type: "command", command: "node", timeout: 5, args, async: true, if: "Edit(*.ts)" },
+    ]);
+    expect(await fs.readFile(path.join(targetProj, ".claude", "hooks", "g.mjs"), "utf-8")).toBe("x");
+  });
+
+  it("does not take two hooks with the same command but different args for one", async () => {
+    await apply(withArgs(["a.mjs"]));
+    await apply(withArgs(["b.mjs"]), "overwrite");
+    expect(await written()).toHaveLength(2);
+  });
+
+  it("copies env names but not values, in the file and the preview, and says so", async () => {
+    const e = withArgs(["a.mjs"], { env: { API_TOKEN: "SECRET" } });
+    const base = {
+      entry: e,
+      sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
+      sourceRootForRejection: sourceProj,
+      targetProjectPath: targetProj,
+      conflict: "skip" as const,
+    };
+    const preview = await applyHook({ ...base, dryRun: true });
+    expect(preview.diffPreview).toContain("API_TOKEN");
+    expect(JSON.stringify(preview)).not.toContain("SECRET");
+    const r = await applyHook(base);
+    expect(r.warnings).toContain("1 env value to fill in: API_TOKEN");
+    expect(await written()).toMatchObject([{ args: ["a.mjs"], env: { API_TOKEN: "" } }]);
+  });
+
+  it("previews every setting it would write", async () => {
+    const r = await applyHook({
+      entry: withArgs(["a.mjs"], { async: true, shell: "powershell" }),
+      sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
+      sourceRootForRejection: sourceProj,
+      targetProjectPath: targetProj,
+      conflict: "skip",
+      dryRun: true,
+    });
+    expect(r.diffPreview).toContain('"async": true');
+    expect(r.diffPreview).toContain("powershell");
+  });
+
+  it("refuses an absolute path into the source project inside args", async () => {
+    const r = await apply(withArgs([path.join(sourceProj, "x.mjs")]));
+    expect(r).toMatchObject({ ok: false, error: { code: "PROJECT_PATH_IN_SOURCE" } });
+  });
+});

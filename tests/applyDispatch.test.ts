@@ -52,7 +52,8 @@ vi.mock("@/lib/userConfigCache", () => ({
 }));
 
 // Scanners should NOT be called for user-scope dispatch.
-vi.mock("@/lib/scanner/claudeHooks", () => ({
+vi.mock("@/lib/scanner/claudeHooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/scanner/claudeHooks")>()),
   scanClaudeHooks: vi.fn(async () => {
     throw new Error("scanClaudeHooks should not be called for user-scope");
   }),
@@ -133,7 +134,7 @@ afterEach(async () => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe("applyDispatch — user-scope hook", () => {
-  it("reads from getUserConfig().hooks and writes hook + promotion warning to target", async () => {
+  it("reads the user's settings file and writes the whole hook + promotion warning to target", async () => {
     const command = "echo hello";
     const key = makeHookKey("PostToolUse", "Edit", command);
     const hookEntry: HookEntry = {
@@ -147,6 +148,13 @@ describe("applyDispatch — user-scope hook", () => {
     vi.mocked(getUserConfig).mockResolvedValue(
       makeUserConfig({ hooks: { entries: [hookEntry] } })
     );
+    // `env` is a setting the cached config leaves out; the copy must still have it.
+    const onDisk = { type: "command", command, env: { LEVEL: "strict" } };
+    await fs.mkdir(path.dirname(hookEntry.sourcePath), { recursive: true });
+    await fs.writeFile(
+      hookEntry.sourcePath,
+      JSON.stringify({ hooks: { PostToolUse: [{ matcher: "Edit", hooks: [onDisk] }] } }),
+    );
 
     const result = await applyUnit({
       unit: { kind: "hook", key },
@@ -159,13 +167,11 @@ describe("applyDispatch — user-scope hook", () => {
     // Promotion warning surfaced.
     expect(result.warnings?.some((w) => /user-scope/.test(w))).toBe(true);
     expect(result.warnings?.some((w) => /anyone using this repo/.test(w))).toBe(true);
-    // getUserConfig was used (not the project scanner).
-    expect(vi.mocked(getUserConfig)).toHaveBeenCalled();
     // Hook was actually written.
     const settings = JSON.parse(
       await fs.readFile(path.join(state.targetPath, ".claude", "settings.json"), "utf-8")
     ) as { hooks: Record<string, unknown[]> };
-    expect(settings.hooks.PostToolUse).toHaveLength(1);
+    expect(settings.hooks.PostToolUse).toEqual([{ matcher: "Edit", hooks: [{ ...onDisk, env: { LEVEL: "" } }] }]);
   });
 });
 

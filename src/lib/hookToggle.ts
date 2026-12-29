@@ -301,7 +301,7 @@ function locateCommand(
         if (!cmd || typeof cmd !== "object") continue;
         const command = (cmd as { command?: unknown }).command;
         if (typeof command !== "string") continue;
-        if (makeHookKey(event, matcher, command) === hookId) {
+        if (makeHookKey(event, matcher, command, cmd as { args?: unknown; if?: unknown }) === hookId) {
           return {
             event,
             matcher,

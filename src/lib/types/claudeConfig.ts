@@ -29,6 +29,22 @@ export function isProjectSharedHookSource(s: HookSource): s is "project" {
 export interface HookCommand {
   type: "command";
   command: string;
+  /** Seconds. */
+  timeout?: number;
+  /**
+   * The hook's other settings. A normal scan keeps only the ones Minder shows
+   * (`DISPLAY_OPTIONS`), since this reaches API responses and an `env` can hold a
+   * secret. The copy path reads with `allOptions` and gets every field verbatim.
+   */
+  options?: Record<string, unknown>;
+}
+
+/** An `http`, `mcp_tool`, `prompt` or `agent` hook. It has no command, so it can't be copied or switched off here. */
+export interface HookHandler {
+  type: string;
+  /** What it calls: a URL's host, `server / tool`, or the prompt text. */
+  summary: string;
+  /** Seconds. */
   timeout?: number;
 }
 
@@ -37,7 +53,10 @@ export interface HookEntry {
   event: string;
   /** Tool/event matcher (e.g. "Edit|Write", "Bash"). Optional. */
   matcher?: string;
+  /** Shell-command hooks. Empty when the entry only has `handlers`. */
   commands: HookCommand[];
+  /** Hooks that aren't shell commands; absent when there are none. */
+  handlers?: HookHandler[];
   source: HookSource;
   /** Absolute file path the entry came from — used for the future template-builder. */
   sourcePath: string;

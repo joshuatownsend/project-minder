@@ -1,3 +1,6 @@
+import { STOP_EVENTS } from "@/lib/hooks/buffer";
+import { DEFAULT_HOOK_EVENTS } from "@/lib/hooks/applyLiveActivity";
+import { extractFields } from "@/lib/notifications/rules/fields";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import path from "path";
 import os from "os";
@@ -73,6 +76,10 @@ describe("C4 — hook event coverage", () => {
       "FileChanged",
       "TaskCompleted",
       "WorktreeCreate",
+      "Interrupt",
+      "PreModelSwitch",
+      "PostModelSwitch",
+      "PreSkillShellCommand",
     ]) {
       expect(HOOK_EVENT_NAMES).toContain(event);
     }
@@ -107,6 +114,34 @@ describe("C4 — hook event coverage", () => {
       directory: "/Users/my-other-repo",
       source: "slash_command",
     });
+  });
+
+  it("treats an interrupt as the end of the turn", () => {
+    expect(STOP_EVENTS.has("Interrupt")).toBe(true);
+    expect(parseHookPayload({ source: "user", reason: "stop", via: "terminal" }, "Interrupt")).toMatchObject({
+      kind: "Interrupt", source: "user", reason: "stop", via: "terminal",
+    });
+  });
+
+  it("does not register events that make older Claude Code versions warn at startup", () => {
+    for (const e of ["Interrupt", "PreModelSwitch", "PostModelSwitch", "PreSkillShellCommand"]) {
+      expect(DEFAULT_HOOK_EVENTS).not.toContain(e);
+    }
+  });
+
+  it("parses a model switch and lets a rule match the new model", () => {
+    const payload = parseHookPayload(
+      { from_model: "claude-opus-5-5", to_model: "claude-haiku-5-5", source: "auto", context_tokens: 9 },
+      "PostModelSwitch"
+    );
+    expect(payload).toMatchObject({
+      kind: "PostModelSwitch", fromModel: "claude-opus-5-5", toModel: "claude-haiku-5-5", contextTokens: 9,
+    });
+    const fields = extractFields(
+      { hookEventName: "PostModelSwitch", sessionId: "s", cwd: "/x", receivedAt: 0, payload },
+      "p"
+    );
+    expect(fields.model).toBe("claude-haiku-5-5");
   });
 
   it("rejects an unknown DirectoryAdded source rather than passing it through", () => {

@@ -3,10 +3,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getCachedScan, setCachedScan } from "@/lib/cache";
 import { scanAllProjects } from "@/lib/scanner";
 import { getUserConfig } from "@/lib/userConfigCache";
-import { makeHookKey } from "@/lib/template/unitKey";
-import type { ProjectData } from "@/lib/types";
+import { hookKey, makeHookKey } from "@/lib/template/unitKey";
+import type { HookEntry, ProjectData } from "@/lib/types";
 import type { ConfigPayload, HookRow, McpRow, CicdRow } from "@/hooks/useConfig";
 import { queryKeys } from "@/lib/queryKeys";
+import { describeHook, splitHookEntry } from "@/lib/hooks/describeHook";
 import { jsonClone } from "@/lib/server/prefetch";
 
 /**
@@ -61,12 +62,8 @@ export async function loadClaudeConfigResponse(
     payload.hooks = collectHooks(projects);
     if (includeUserScope) {
       for (const e of userConfig.hooks.entries) {
-        for (const inv of e.commands) {
-          payload.hooks.push({
-            ...e,
-            commands: [inv],
-            unitKey: makeHookKey(e.event, e.matcher, inv.command),
-          });
+        for (const single of splitHookEntry(e)) {
+          payload.hooks.push({ ...single, unitKey: rowKey(single) });
         }
       }
     }
@@ -114,6 +111,14 @@ export async function prefetchConfig(
   });
 }
 
+/** A hook that isn't a shell command gets a key of its own kind, which no copy or toggle lookup matches. */
+function rowKey(single: HookEntry): string {
+  const handler = single.handlers?.[0];
+  return handler
+    ? makeHookKey(single.event, single.matcher, `${handler.type}:${handler.summary}`)
+    : hookKey(single);
+}
+
 /** Expands each multi-invocation HookEntry into one row per invocation so
  *  Template Mode's `↗ copy to project` button has a unique addressable unit
  *  for every command. Without this, only the first invocation of a tuple
@@ -123,14 +128,13 @@ function collectHooks(projects: ProjectData[]): HookRow[] {
   for (const p of projects) {
     if (!p.hooks) continue;
     for (const e of p.hooks.entries) {
-      for (const inv of e.commands) {
+      for (const single of splitHookEntry(e)) {
         rows.push({
-          ...e,
-          commands: [inv],
+          ...single,
           projectSlug: p.slug,
           projectName: p.name,
           projectPath: p.path,
-          unitKey: makeHookKey(e.event, e.matcher, inv.command),
+          unitKey: rowKey(single),
         });
       }
     }
@@ -160,7 +164,7 @@ function collectCicd(projects: ProjectData[]): CicdRow[] {
 
 function applyQuery(payload: ConfigPayload, q: string): void {
   payload.hooks = payload.hooks.filter((h) =>
-    [h.event, h.matcher, h.projectName, h.projectSlug, h.commands.map((c) => c.command).join(" ")]
+    [h.event, h.matcher, h.projectName, h.projectSlug, describeHook(h).typeLabel, ...describeHook(h).lines]
       .filter(Boolean)
       .join(" ")
       .toLowerCase()

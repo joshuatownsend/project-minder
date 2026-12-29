@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { describeHook } from "@/lib/hooks/describeHook";
+import type { HookEntry } from "@/lib/types";
 
 export type PillTone = "default" | "info" | "warn";
 
@@ -58,6 +60,28 @@ export function commandPreview(text: string | undefined, total: number, max = 80
   if (!text) return "";
   const trimmed = text.length > max ? text.slice(0, max) + "…" : text;
   return total > 1 ? `${trimmed}  (+${total - 1})` : trimmed;
+}
+
+/** Matcher, what the hook runs, and anything that changes when it runs. */
+export function HookSummary({ hook }: { hook: Pick<HookEntry, "matcher" | "commands" | "handlers"> }) {
+  const d = describeHook(hook);
+  return (
+    <>
+      {hook.matcher && <code style={inlineCode}>{hook.matcher}</code>}
+      {d.typeLabel && <Pill>{d.typeLabel}</Pill>}
+      <span
+        title={d.lines.join("\n")}
+        style={{ color: "var(--text-secondary)", overflow: "hidden", textOverflow: "ellipsis" }}
+      >
+        {commandPreview(d.lines[0], d.lines.length)}
+      </span>
+      {d.notes.map((n) => (
+        <span key={n} style={{ ...mutedMono, flexShrink: 0 }}>
+          {n}
+        </span>
+      ))}
+    </>
+  );
 }
 
 export function fileBasename(p: string): string {

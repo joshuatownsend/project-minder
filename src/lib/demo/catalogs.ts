@@ -35,6 +35,7 @@ interface AgentSeed {
   tools?: string[];
   color?: string;
   emoji?: string;
+  settings?: AgentEntry["settings"];
   fileBytes: number;
   // usage
   invocations: number;
@@ -58,6 +59,7 @@ const AGENT_SEEDS: AgentSeed[] = [
     tools: ["Read", "Grep", "Glob", "Bash"],
     color: "amber",
     emoji: "🔍",
+    settings: { effort: "high", maxTurns: 30, omitClaudeMd: false },
     fileBytes: 6_200,
     invocations: 48,
     projects: { "dev-aurora-commerce": 22, "dev-ledger-api": 14, "dev-quill-cms": 12 },
@@ -206,6 +208,7 @@ function buildAgentEntry(seed: AgentSeed, nowMs: number): AgentEntry {
       description: seed.description,
       ...(seed.model ? { model: seed.model } : {}),
       ...(seed.tools ? { tools: seed.tools.join(", ") } : {}),
+      ...seed.settings,
     },
     mtime: iso(nowMs, seed.lastOffset),
     ctime: iso(nowMs, seed.firstOffset),
@@ -219,6 +222,7 @@ function buildAgentEntry(seed: AgentSeed, nowMs: number): AgentEntry {
     tools: seed.tools,
     color: seed.color,
     emoji: seed.emoji,
+    settings: seed.settings,
   };
 }
 

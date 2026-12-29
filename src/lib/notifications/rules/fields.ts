@@ -132,6 +132,10 @@ export function extractFields(event: HookEvent, projectSlug: string): FieldValue
       case "SessionStart":
         if (p.model) fields.model = p.model;
         break;
+      case "PreModelSwitch":
+      case "PostModelSwitch":
+        if (p.toModel) fields.model = p.toModel;
+        break;
       case "SubagentStop":
         if (p.agentType) fields.agentType = p.agentType;
         if (p.lastAssistantMessage) {

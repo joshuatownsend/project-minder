@@ -30,7 +30,7 @@ function hookCommandsWithoutTimeout(entries: HookEntry[]): LintFinding[] {
       code: "hook/no-timeout",
       severity: "P2",
       title: `Hook "${label}" has ${untimed.length} command${untimed.length > 1 ? "s" : ""} without a timeout`,
-      fix: `Add a \`timeout\` (milliseconds) to each hook command to prevent runaway hooks from blocking Claude Code. Example: \`{ "type": "command", "command": "...", "timeout": 5000 }\`.`,
+      fix: `Add a \`timeout\` (seconds) to each hook command. Without one, Claude Code can wait up to 10 minutes on most events. Example: \`{ "type": "command", "command": "...", "timeout": 5 }\`.`,
       penalty: 2,
       engine: "vendored",
       file: entry.sourcePath,

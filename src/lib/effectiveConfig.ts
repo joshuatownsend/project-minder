@@ -113,7 +113,7 @@ export function computeEffectiveHooks(hooks: HookEntry[]): Map<string, Effective
 
   for (const h of hooks) {
     for (const cmd of h.commands) {
-      const key = makeHookKey(h.event, h.matcher, cmd.command);
+      const key = makeHookKey(h.event, h.matcher, cmd.command, cmd.options);
       if (seen.has(key)) {
         states.set(key, "conflict");
       } else {

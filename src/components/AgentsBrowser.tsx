@@ -14,6 +14,7 @@ import { LintCountChip } from "@/components/ui/LintCountChip";
 import { useLintFindings } from "@/hooks/useLintFindings";
 import type { LintFinding } from "@/lib/types";
 import { formatRelativeTime, truncate } from "@/lib/utils";
+import { agentSettingLabels } from "@/lib/agentSettingLabels";
 import { formatProjectedContextCost } from "@/lib/usage/tokenEstimate";
 import type { SkillUpdateStatus } from "@/lib/skillUpdateCache";
 
@@ -270,6 +271,25 @@ function AgentRowItem({
               }}
             >
               tools: {row.entry.tools.join(", ")}
+            </div>
+          )}
+
+          {row.entry?.settings && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "4px 14px",
+                fontSize: "0.65rem",
+                color: "var(--text-muted)",
+                fontFamily: "var(--font-mono)",
+              }}
+            >
+              {agentSettingLabels(row.entry).map((s) => (
+                <span key={s.key} title={s.title}>
+                  {s.label}: {s.value}
+                </span>
+              ))}
             </div>
           )}
 

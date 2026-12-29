@@ -130,7 +130,7 @@ export function computeContextOverhead(
             input.hookEntries.map((h) => ({
               event: h.event,
               matcher: h.matcher,
-              commands: h.commands,
+              commands: h.commands.map(({ type, command, timeout }) => ({ type, command, timeout })),
             })),
           ),
           "utf-8",

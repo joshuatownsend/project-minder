@@ -17,7 +17,7 @@ import {
   inlineCode,
   mutedMono,
   metaText,
-  commandPreview,
+  HookSummary,
   fileBasename,
 } from "./config/primitives";
 
@@ -77,10 +77,8 @@ function HooksSection({ hooks }: { hooks: HooksInfo }) {
           key={i}
           left={<Pill tone="info">{h.event}</Pill>}
           middle={
-            <span style={metaText} title={h.commands.map((c) => c.command).join("\n")}>
-              {h.matcher && <code style={inlineCode}>{h.matcher}</code>}
-              {h.matcher && h.commands.length > 0 && " · "}
-              {commandPreview(h.commands[0]?.command, h.commands.length)}
+            <span style={metaText}>
+              <HookSummary hook={h} />
             </span>
           }
           right={

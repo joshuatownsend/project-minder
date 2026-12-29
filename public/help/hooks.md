@@ -29,6 +29,18 @@ Each row shows:
 - **disable / enable** button — appears for `user` and `local` scope rows; removes the entry from `settings.json` / `settings.local.json` and stashes the original in `~/.claude/.minder/disabled-hooks.json` so re-enable restores byte-equal at the original position
 - **edit settings.json** chip — appears on `project` scope rows. Project-shared hooks live in a git-tracked file, so the dashboard intentionally refuses to mutate them. Claude Code has no `disabledHooks` runtime affordance (hooks are additive — `settings.local.json` cannot shadow them), so the only way to disable a project-shared hook is to edit `.claude/settings.json` directly
 
+## Hooks that aren't shell commands
+
+HTTP, MCP tool, prompt and agent hooks are listed with a label for their type.
+Only the host of a URL is shown, because the rest can hold a token. These
+rows are read-only: copying, templates and the on/off switch work on
+shell-command hooks only.
+
+A command row also shows its arguments and anything that changes when it runs:
+its `if` condition, `background`, or `once`. Copying a hook to another project
+keeps all of its settings, except that `env` values are left blank for you to
+fill in, because the copy goes into a file that is usually committed.
+
 ## Disabled stash
 
 When you disable a `user` or `local` hook, the entry moves to a "Disabled (N)" section beneath the active rows. Click **enable** on a stashed entry to re-insert it at its original event index and matcher-group index (clamped if the surrounding tree has shifted). The stash file is `~/.claude/.minder/disabled-hooks.json`; it survives Claude Code restarts.
@@ -47,18 +59,22 @@ The `/config?type=hooks` tab on the Config page mirrors the toggle behavior abov
 
 ## Which hook events Minder accepts
 
-`POST /api/hooks` accepts every lifecycle event Claude Code documents — all 31,
-from `SessionStart` through `SessionEnd`. Minder previously knew only 9, and an
-event outside that set was rejected with a 400, so a hook wired to
-`PostCompact`, `SubagentStart`, `PermissionDenied`, `FileChanged`,
-`DirectoryAdded` or any of the other newer events sent its payload and had it
-thrown away.
+`POST /api/hooks` accepts all 35 lifecycle events Claude Code documents, from
+`SessionStart` through `SessionEnd`. The newest are `Interrupt`,
+`PreModelSwitch`, `PostModelSwitch` and `PreSkillShellCommand`. Any other event
+name is rejected with a 400.
+
+An `Interrupt` ends a session's turn in Minder just as a `Stop` does. Minder's
+own hook install doesn't add it, because Claude Code versions before 2.1.335
+show a warning at startup when a settings file names an event they don't know.
+To use it, add the hook yourself.
 
 Accepting an event and modelling its payload in detail are separate things:
 
 - **Modelled in detail** — `PreToolUse`, `PostToolUse`, `UserPromptSubmit`,
   `Notification`, `Stop`, `SubagentStop`, `PreCompact`, `SessionStart`,
-  `SessionEnd`, `DirectoryAdded`. Their known fields are parsed into typed
+  `SessionEnd`, `DirectoryAdded`, `Interrupt`, `PreModelSwitch`,
+  `PostModelSwitch`. Their known fields are parsed into typed
   values that the background-activity and notification surfaces read.
 - **Captured generically** — every other event. Timing, session and event name
   are recorded along with the raw body, which is enough for a notification rule

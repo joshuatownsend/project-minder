@@ -35,13 +35,24 @@ Plugin agents also show a **version chip** (e.g. `v1.2.3`) next to the badge. If
 
 Project Minder runs background update checks (24-hour TTL) for marketplace plugin agents. See the [Skills help page](/help/skills) for full details on how checks work.
 
+## Agent Settings
+
+An expanded row and the agent's own page list the optional settings its file declares:
+
+- **effort**, **max turns** and **compacts at** (`autoCompactWindow`, in tokens)
+- **CLAUDE.md** — `skipped` when `omitClaudeMd` is true, so the agent starts without your CLAUDE.md files
+- **background**, **permissions**, **isolation**, **memory** and **cache**
+- **skills**, **denied tools** and **MCP** (server names only)
+
+Only settings the file declares are shown. Claude Code ignores `permissionMode` and `mcpServers` on plugin agents; hover either one for a reminder.
+
 ## Cross-Project Browser (`/agents`)
 
 - **Search** — filters by name, description, category, and plugin name
 - **Source filter** — narrow to user / plugin / project agents
 - **Updates filter** — show only agents with detected updates
 - **Sort** — by most invoked, recently used, or name A–Z
-- **Expand row** — shows tools, provenance details, action buttons, body excerpt, and recent session links
+- **Expand row** — shows tools, agent settings, provenance details, action buttons, body excerpt, and recent session links
 
 ## Per-Row Actions (Expanded View)
 

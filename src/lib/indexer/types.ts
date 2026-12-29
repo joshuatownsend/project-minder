@@ -131,6 +131,26 @@ export interface AgentEntry extends CatalogEntryBase {
   tools?: string[];
   color?: string;
   emoji?: string;
+  settings?: AgentSettings;
+}
+
+/** Optional subagent settings from an agent's frontmatter; only declared ones are present. */
+export interface AgentSettings {
+  disallowedTools?: string[];
+  permissionMode?: string;
+  maxTurns?: number;
+  /** Lowered auto-compact window, in tokens. */
+  autoCompactWindow?: number;
+  skills?: string[];
+  /** Names only, never the inline configs. */
+  mcpServers?: string[];
+  memory?: string;
+  background?: boolean;
+  /** `true` starts the agent without the user, project and local CLAUDE.md files. */
+  omitClaudeMd?: boolean;
+  effort?: string;
+  isolation?: string;
+  cacheTtl?: string;
 }
 
 export interface SkillEntry extends CatalogEntryBase {

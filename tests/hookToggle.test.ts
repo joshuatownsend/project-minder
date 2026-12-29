@@ -95,6 +95,22 @@ describe("disableHook → enableHook round-trip", () => {
     expect(afterBytes).toBe(beforeBytes);
   });
 
+  it("disables the hook whose args match, not the first with the same command", async () => {
+    const { disableHook } = await loadModule();
+    const hook = (file: string) => ({ ...sampleHook("node"), args: [file] });
+    await writeJson(userSettings(), {
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [hook("guard.mjs"), hook("log.mjs")] }] },
+    });
+
+    await disableHook({
+      scope: "user",
+      hookId: makeHookKey("PreToolUse", "Bash", "node", { args: ["log.mjs"] }),
+    });
+
+    const doc = await readJson<{ hooks: { PreToolUse: { hooks: unknown[] }[] } }>(userSettings());
+    expect(doc.hooks.PreToolUse[0].hooks).toEqual([hook("guard.mjs")]);
+  });
+
   it("leaves matcher group present when disabling one of N commands", async () => {
     const { disableHook } = await loadModule();
     await writeJson(userSettings(), {

@@ -3,6 +3,7 @@ import path from "path";
 import {
   ApplyResult,
   ConflictPolicy,
+  HookCommand,
   HookEntry,
 } from "../types";
 import { tryParseJsonc } from "../scanner/util/jsonc";
@@ -12,7 +13,8 @@ import {
   fileExists,
   withFileLock,
 } from "./atomicFs";
-import { makeHookKey } from "./unitKey";
+import { hookKey, makeHookKey } from "./unitKey";
+import { commandText } from "../hooks/describeHook";
 import { PathSafetyError, assertContained, assertNotLink } from "./pathSafety";
 
 interface ApplyHookArgs {
@@ -54,6 +56,17 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     );
   }
   const invocation = entry.commands[0];
+  // Exec-form hooks keep their script path in `args`, so the path checks and
+  // the script copy below have to look there as well as at `command`.
+  const fullInvocation = commandText(invocation);
+  const targetKey = hookKey(entry);
+  const sameInvocation = (h: unknown) => {
+    const { command, ...rest } = (h ?? {}) as Record<string, unknown>;
+    return (
+      typeof command === "string" &&
+      makeHookKey(entry.event, entry.matcher, command, rest) === targetKey
+    );
+  };
 
   const targetSettingsPath = path.join(targetProjectPath, ".claude", "settings.json");
   const warnings: string[] = [];
@@ -64,8 +77,15 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     warnings.push("user-scope source promoted to project-shared (settings.json) — will apply to anyone using this repo");
   }
 
+  const envKeys = hookEnvKeys(invocation);
+  if (envKeys.length > 0) {
+    warnings.push(
+      `${envKeys.length} env value${envKeys.length === 1 ? "" : "s"} to fill in: ${envKeys.join(", ")}`
+    );
+  }
+
   // Reject literal absolute paths into the source root (would silently break in target).
-  const projPathCheck = checkSourceRootPath(invocation.command, sourceRootForRejection);
+  const projPathCheck = checkSourceRootPath(fullInvocation, sourceRootForRejection);
   if (projPathCheck) {
     return errorResult("PROJECT_PATH_IN_SOURCE", projPathCheck);
   }
@@ -79,7 +99,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
   }
 
   // Resolve referenced hook scripts from the source's hooks dir.
-  const scriptRefs = extractHookScriptRefs(invocation.command);
+  const scriptRefs = extractHookScriptRefs(fullInvocation);
   const scriptCopies: { from: string; to: string }[] = [];
   for (const ref of scriptRefs) {
     const from = path.join(sourceHooksDir, ref);
@@ -122,7 +142,6 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
 
     const hooksObj = (doc.hooks as Record<string, unknown> | undefined) ?? {};
     const eventArr = ensureArray(hooksObj[entry.event]);
-    const targetKey = makeHookKey(entry.event, entry.matcher, invocation.command);
 
     let matcherGroup = eventArr.find(
       (g) =>
@@ -134,12 +153,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     let existed = false;
     if (matcherGroup) {
       const existingHooks = ensureArray(matcherGroup.hooks);
-      existed = existingHooks.some(
-        (h) =>
-          typeof h === "object" &&
-          h !== null &&
-          (h as { command?: unknown }).command === invocation.command
-      );
+      existed = existingHooks.some(sameInvocation);
     }
 
     if (existed && conflict === "skip") {
@@ -152,11 +166,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
       );
     }
 
-    const newInvocation: Record<string, unknown> = {
-      type: invocation.type,
-      command: invocation.command,
-    };
-    if (typeof invocation.timeout === "number") newInvocation.timeout = invocation.timeout;
+    const newInvocation = toSettingsHook(invocation);
 
     const newEventArr = [...eventArr];
     if (matcherGroup) {
@@ -164,13 +174,7 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
       const existingHooks = ensureArray(matcherGroup.hooks);
       let newHooks: unknown[];
       if (existed && conflict === "overwrite") {
-        newHooks = existingHooks.map((h) =>
-          typeof h === "object" &&
-          h !== null &&
-          (h as { command?: unknown }).command === invocation.command
-            ? newInvocation
-            : h
-        );
+        newHooks = existingHooks.map((h) => (sameInvocation(h) ? newInvocation : h));
       } else if (existed && conflict === "merge") {
         newHooks = existingHooks;
       } else {
@@ -202,7 +206,9 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
         `${action} key=${targetKey}\n` +
         `event: ${entry.event}\n` +
         `matcher: ${entry.matcher ?? "(none)"}\n` +
-        `invocation: ${invocation.command}\n` +
+        `invocation: ${fullInvocation}\n` +
+        // The object itself, so nothing is written that the preview didn't show.
+        `writes: ${JSON.stringify(newInvocation, null, 2)}\n` +
         (scriptCopies.length > 0
           ? `referenced scripts: ${scriptCopies.map((s) => path.basename(s.to)).join(", ")}\n`
           : "");
@@ -265,6 +271,29 @@ export function extractHookScriptRefs(invocation: string): string[] {
     }
   }
   return [...refs];
+}
+
+/** Names in the hook's `env`, whose values a copy leaves blank. */
+function hookEnvKeys(c: HookCommand): string[] {
+  const env = c.options?.env;
+  return env && typeof env === "object" && !Array.isArray(env) ? Object.keys(env) : [];
+}
+
+/**
+ * The hook object as Claude Code's settings file holds it, with every setting it
+ * was read with. `env` keeps its names but never its values, as in `applyMcp`:
+ * the result goes into a template or a `settings.json` that is usually committed.
+ */
+export function toSettingsHook(c: HookCommand): Record<string, unknown> {
+  const { env: _env, ...options } = c.options ?? {};
+  const envKeys = hookEnvKeys(c);
+  return {
+    ...options,
+    ...(envKeys.length > 0 ? { env: Object.fromEntries(envKeys.map((k) => [k, ""])) } : {}),
+    type: c.type,
+    command: c.command,
+    ...(typeof c.timeout === "number" ? { timeout: c.timeout } : {}),
+  };
 }
 
 function ensureArray(v: unknown): unknown[] {
