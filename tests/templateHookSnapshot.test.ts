@@ -20,7 +20,7 @@ async function findFile(dir: string, name: string): Promise<string[]> {
 }
 
 describe("saving a hook into a template", () => {
-  it("keeps every setting, and the script that only args names", async () => {
+  it("keeps every setting but env values, and the script that only args names", async () => {
     const proj = path.join(root, "src");
     await fs.mkdir(path.join(proj, ".claude", "hooks"), { recursive: true });
     await fs.writeFile(path.join(proj, ".claude", "hooks", "g.mjs"), "x");
@@ -56,7 +56,7 @@ describe("saving a hook into a template", () => {
 
     const bundle = path.join(root, ".minder", "templates", "t");
     const [settings] = await findFile(bundle, "settings.json");
-    expect(JSON.parse(await fs.readFile(settings, "utf-8")).hooks.PreToolUse[0].hooks).toEqual([hook]);
+    expect(JSON.parse(await fs.readFile(settings, "utf-8")).hooks.PreToolUse[0].hooks).toEqual([{ ...hook, env: { LEVEL: "" } }]);
     expect(await findFile(bundle, "g.mjs")).toHaveLength(1);
   });
 });

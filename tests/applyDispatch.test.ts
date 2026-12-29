@@ -171,7 +171,7 @@ describe("applyDispatch — user-scope hook", () => {
     const settings = JSON.parse(
       await fs.readFile(path.join(state.targetPath, ".claude", "settings.json"), "utf-8")
     ) as { hooks: Record<string, unknown[]> };
-    expect(settings.hooks.PostToolUse).toEqual([{ matcher: "Edit", hooks: [onDisk] }]);
+    expect(settings.hooks.PostToolUse).toEqual([{ matcher: "Edit", hooks: [{ ...onDisk, env: { LEVEL: "" } }] }]);
   });
 });
 

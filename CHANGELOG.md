@@ -15,7 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Copying a hook to another project, or into a template, keeps its arguments, conditions and other settings. Only the command and timeout were copied before, so a hook that relied on `args` arrived broken. The preview shows exactly what will be written.
+- Copying a hook to another project, or into a template, keeps its arguments, conditions and other settings. Values in `env` are left blank to fill in. Only the command and timeout were copied before, so a hook that relied on `args` arrived broken. The preview shows exactly what will be written.
 - Two hooks that run the same command with different arguments or `if` conditions are told apart, so copying or disabling one no longer picks the other.
 - The warning about a hook without a timeout said the value is in milliseconds. It is in seconds.
 

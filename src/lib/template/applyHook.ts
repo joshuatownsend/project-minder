@@ -77,6 +77,13 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
     warnings.push("user-scope source promoted to project-shared (settings.json) — will apply to anyone using this repo");
   }
 
+  const envKeys = hookEnvKeys(invocation);
+  if (envKeys.length > 0) {
+    warnings.push(
+      `${envKeys.length} env value${envKeys.length === 1 ? "" : "s"} to fill in: ${envKeys.join(", ")}`
+    );
+  }
+
   // Reject literal absolute paths into the source root (would silently break in target).
   const projPathCheck = checkSourceRootPath(fullInvocation, sourceRootForRejection);
   if (projPathCheck) {
@@ -266,10 +273,23 @@ export function extractHookScriptRefs(invocation: string): string[] {
   return [...refs];
 }
 
-/** The hook object as Claude Code's settings file holds it, with every setting it was read with. */
+/** Names in the hook's `env`, whose values a copy leaves blank. */
+function hookEnvKeys(c: HookCommand): string[] {
+  const env = c.options?.env;
+  return env && typeof env === "object" && !Array.isArray(env) ? Object.keys(env) : [];
+}
+
+/**
+ * The hook object as Claude Code's settings file holds it, with every setting it
+ * was read with. `env` keeps its names but never its values, as in `applyMcp`:
+ * the result goes into a template or a `settings.json` that is usually committed.
+ */
 export function toSettingsHook(c: HookCommand): Record<string, unknown> {
+  const { env: _env, ...options } = c.options ?? {};
+  const envKeys = hookEnvKeys(c);
   return {
-    ...c.options,
+    ...options,
+    ...(envKeys.length > 0 ? { env: Object.fromEntries(envKeys.map((k) => [k, ""])) } : {}),
     type: c.type,
     command: c.command,
     ...(typeof c.timeout === "number" ? { timeout: c.timeout } : {}),

@@ -38,7 +38,8 @@ shell-command hooks only.
 
 A command row also shows its arguments and anything that changes when it runs:
 its `if` condition, `background`, or `once`. Copying a hook to another project
-keeps all of its settings.
+keeps all of its settings, except that `env` values are left blank for you to
+fill in, because the copy goes into a file that is usually committed.
 
 ## Disabled stash
 

@@ -374,16 +374,33 @@ describe("applyHook — hook settings beyond command and timeout", () => {
     expect(await written()).toHaveLength(2);
   });
 
+  it("copies env names but not values, in the file and the preview, and says so", async () => {
+    const e = withArgs(["a.mjs"], { env: { API_TOKEN: "SECRET" } });
+    const base = {
+      entry: e,
+      sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
+      sourceRootForRejection: sourceProj,
+      targetProjectPath: targetProj,
+      conflict: "skip" as const,
+    };
+    const preview = await applyHook({ ...base, dryRun: true });
+    expect(preview.diffPreview).toContain("API_TOKEN");
+    expect(JSON.stringify(preview)).not.toContain("SECRET");
+    const r = await applyHook(base);
+    expect(r.warnings).toContain("1 env value to fill in: API_TOKEN");
+    expect(await written()).toMatchObject([{ args: ["a.mjs"], env: { API_TOKEN: "" } }]);
+  });
+
   it("previews every setting it would write", async () => {
     const r = await applyHook({
-      entry: withArgs(["a.mjs"], { env: { NODE_OPTIONS: "--require x" }, shell: "powershell" }),
+      entry: withArgs(["a.mjs"], { async: true, shell: "powershell" }),
       sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
       sourceRootForRejection: sourceProj,
       targetProjectPath: targetProj,
       conflict: "skip",
       dryRun: true,
     });
-    expect(r.diffPreview).toContain("--require x");
+    expect(r.diffPreview).toContain('"async": true');
     expect(r.diffPreview).toContain("powershell");
   });
 
