@@ -14,7 +14,8 @@ import { LIBRARY } from "./library";
 import { readConfig } from "../config";
 import { getCachedScan, setCachedScan, invalidateCache as invalidateScanCache } from "../cache";
 import { scanAllProjects, toSlug } from "../scanner";
-import { scanClaudeHooks } from "../scanner/claudeHooks";
+import { extractHookEntries, scanClaudeHooks } from "../scanner/claudeHooks";
+import { tryParseJsonc } from "../scanner/util/jsonc";
 import { scanMcpServers } from "../scanner/mcpServers";
 import { invalidateCatalogCache } from "../indexer/catalog";
 import { invalidateClaudeConfigRouteCache } from "@/app/api/claude-config/route";
@@ -439,15 +440,18 @@ async function dispatchHook(
 
   if (source.kind === "user") {
     const userCfg = await getUserConfig();
-    allEntries = userCfg.hooks.entries;
     const userClaude = path.join(os.homedir(), ".claude");
+    allEntries = [
+      ...(await readUserHooksForCopy(path.join(userClaude, "settings.json"))),
+      ...userCfg.hooks.entries.filter((e) => e.source !== "user"),
+    ];
     sourceHooksDir = path.join(userClaude, "hooks");
     // Reject literal absolute paths into ~/.claude (would break in any other
     // user's checkout). We don't reject `~` itself — that's the user's home
     // dir and may legitimately appear in hook commands like `cd ~/.bashrc`.
     sourceRootForRejection = userClaude;
   } else {
-    const hooksInfo = await scanClaudeHooks(source.path);
+    const hooksInfo = await scanClaudeHooks(source.path, { allOptions: true });
     allEntries = hooksInfo?.entries ?? [];
     sourceHooksDir = path.join(source.path, ".claude", "hooks");
     sourceRootForRejection = source.path;
@@ -470,6 +474,16 @@ async function dispatchHook(
       dryRun: request.dryRun,
     }));
   });
+}
+
+/** The cached user config omits settings Minder doesn't show, so a copy re-reads the file for all of them. */
+async function readUserHooksForCopy(settingsPath: string): Promise<HookEntry[]> {
+  try {
+    const doc = tryParseJsonc<{ hooks?: unknown }>(await fs.readFile(settingsPath, "utf-8"));
+    return extractHookEntries(doc?.hooks, "user", settingsPath, { allOptions: true });
+  } catch {
+    return [];
+  }
 }
 
 async function dispatchMcp(

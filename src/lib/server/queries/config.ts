@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getCachedScan, setCachedScan } from "@/lib/cache";
 import { scanAllProjects } from "@/lib/scanner";
 import { getUserConfig } from "@/lib/userConfigCache";
-import { makeHookKey } from "@/lib/template/unitKey";
+import { hookKey, makeHookKey } from "@/lib/template/unitKey";
 import type { HookEntry, ProjectData } from "@/lib/types";
 import type { ConfigPayload, HookRow, McpRow, CicdRow } from "@/hooks/useConfig";
 import { queryKeys } from "@/lib/queryKeys";
@@ -114,11 +114,9 @@ export async function prefetchConfig(
 /** A hook that isn't a shell command gets a key of its own kind, which no copy or toggle lookup matches. */
 function rowKey(single: HookEntry): string {
   const handler = single.handlers?.[0];
-  return makeHookKey(
-    single.event,
-    single.matcher,
-    handler ? `${handler.type}:${handler.summary}` : single.commands[0].command,
-  );
+  return handler
+    ? makeHookKey(single.event, single.matcher, `${handler.type}:${handler.summary}`)
+    : hookKey(single);
 }
 
 /** Expands each multi-invocation HookEntry into one row per invocation so

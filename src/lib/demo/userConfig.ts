@@ -39,7 +39,7 @@ export function demoUserConfig(): UserConfig {
           source: "user",
           sourcePath: `${DEMO_HOME}\\settings.json`,
           commands: [],
-          handlers: [{ type: "http", summary: "https://hooks.example.com/model-switch", timeout: 5 }],
+          handlers: [{ type: "http", summary: "https://hooks.example.com/…", timeout: 5 }],
         },
         {
           event: "SessionStart",

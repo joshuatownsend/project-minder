@@ -32,7 +32,7 @@ Each row shows:
 ## Hooks that aren't shell commands
 
 HTTP, MCP tool, prompt and agent hooks are listed with a label for their type.
-A URL is shown without its query string or login, which can hold a token. These
+Only the host of a URL is shown, because the rest can hold a token. These
 rows are read-only: copying, templates and the on/off switch work on
 shell-command hooks only.
 

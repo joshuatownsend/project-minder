@@ -30,6 +30,7 @@ describe("saving a hook into a template", () => {
       args: ["${CLAUDE_PROJECT_DIR}/.claude/hooks/g.mjs"],
       if: "Bash(git *)",
       async: true,
+      env: { LEVEL: "strict" },
       timeout: 5,
     };
     await fs.writeFile(

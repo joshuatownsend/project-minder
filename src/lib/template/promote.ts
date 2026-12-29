@@ -219,7 +219,7 @@ async function saveAsSnapshotUnchecked(
   const bundleSettings: Record<string, unknown> = {};
 
   if (inv.hooks.length > 0) {
-    const hooksInfo = await scanClaudeHooks(sourceProject.path);
+    const hooksInfo = await scanClaudeHooks(sourceProject.path, { allOptions: true });
     const allEntries = (hooksInfo?.entries ?? []).flatMap(explodeHookCommands);
     const referencedScripts = new Set<string>();
     type HooksTree = Record<string, Array<{ matcher?: string; hooks: unknown[] }>>;

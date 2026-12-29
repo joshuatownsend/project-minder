@@ -31,14 +31,18 @@ export interface HookCommand {
   command: string;
   /** Seconds. */
   timeout?: number;
-  /** Every other field on the handler (`args`, `if`, `async`, `shell`, ...), verbatim. */
+  /**
+   * The hook's other settings. A normal scan keeps only the ones Minder shows
+   * (`DISPLAY_OPTIONS`), since this reaches API responses and an `env` can hold a
+   * secret. The copy path reads with `allOptions` and gets every field verbatim.
+   */
   options?: Record<string, unknown>;
 }
 
 /** An `http`, `mcp_tool`, `prompt` or `agent` hook. It has no command, so it can't be copied or switched off here. */
 export interface HookHandler {
   type: string;
-  /** What it calls: a URL without its query, `server / tool`, or the prompt text. */
+  /** What it calls: a URL's host, `server / tool`, or the prompt text. */
   summary: string;
   /** Seconds. */
   timeout?: number;

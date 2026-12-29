@@ -22,16 +22,30 @@ export function commandKey(slug: string): string {
   return slug;
 }
 
-export function hookKey(entry: { event: string; matcher?: string; commands: { command: string }[] }): string {
+export function hookKey(entry: Pick<HookEntry, "event" | "matcher" | "commands">): string {
   // One command per key — for entries with multiple commands, callers must
   // expand into per-command refs (the apply layer handles this).
-  const cmd = entry.commands[0]?.command ?? "";
-  return makeHookKey(entry.event, entry.matcher, cmd);
+  const c = entry.commands[0];
+  return makeHookKey(entry.event, entry.matcher, c?.command ?? "", c?.options);
 }
 
-export function makeHookKey(event: string, matcher: string | undefined, command: string): string {
+/**
+ * `options` holds the hook's other settings. `args` and `if` are part of the
+ * identity: two hooks can both run `node` and differ only there. A hook with
+ * neither keeps the key it always had, because keys are stored in templates and
+ * in disabled-hooks.json.
+ */
+export function makeHookKey(
+  event: string,
+  matcher: string | undefined,
+  command: string,
+  options?: { args?: unknown; if?: unknown },
+): string {
   const m = matcher ?? "*";
-  const sha = sha256(command).slice(0, 16);
+  const args = Array.isArray(options?.args) && options.args.length > 0 ? options.args : null;
+  const condition = typeof options?.if === "string" && options.if ? options.if : null;
+  const identity = args || condition ? JSON.stringify([command, args, condition]) : command;
+  const sha = sha256(identity).slice(0, 16);
   return `${event}|${m}|${sha}`;
 }
 
@@ -52,14 +66,17 @@ export function explodeHookCommands(entry: HookEntry): HookEntry[] {
 
 /** Re-find a single-command HookEntry inside a list of multi-command entries by key. */
 export function findHookByKey(entries: HookEntry[], key: string): HookEntry | undefined {
+  // Templates saved before args and `if` counted hold a key made from the command
+  // alone. Honour one only when a single hook fits it, never by guessing.
+  const byCommandOnly: HookEntry[] = [];
   for (const e of entries) {
     for (const c of e.commands) {
-      if (makeHookKey(e.event, e.matcher, c.command) === key) {
-        return { ...e, commands: [c] };
-      }
+      const single = { ...e, commands: [c] };
+      if (hookKey(single) === key) return single;
+      if (makeHookKey(e.event, e.matcher, c.command) === key) byCommandOnly.push(single);
     }
   }
-  return undefined;
+  return byCommandOnly.length === 1 ? byCommandOnly[0] : undefined;
 }
 
 /** Re-find an McpServer by name. */

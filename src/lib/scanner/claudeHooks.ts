@@ -3,6 +3,13 @@ import path from "path";
 import { HookCommand, HookEntry, HookHandler, HookSource, HooksInfo } from "../types";
 import { tryParseJsonc } from "./util/jsonc";
 
+export interface ReadHookOptions {
+  /** Keep every setting verbatim. Only for writing a hook back out; never send the result to a client. */
+  allOptions?: boolean;
+}
+
+const DISPLAY_OPTIONS = new Set(["args", "if", "async", "asyncRewake", "once"]);
+
 /**
  * Reads `.claude/settings.json` and `.claude/settings.local.json` and
  * extracts hook entries (PreToolUse, PostToolUse, SessionStart, etc.).
@@ -10,7 +17,8 @@ import { tryParseJsonc } from "./util/jsonc";
  * can copy units across projects.
  */
 export async function scanClaudeHooks(
-  projectPath: string
+  projectPath: string,
+  opts: ReadHookOptions = {}
 ): Promise<HooksInfo | undefined> {
   const sources: { file: string; source: HookSource }[] = [
     { file: ".claude/settings.json",       source: "project" },
@@ -27,7 +35,7 @@ export async function scanClaudeHooks(
       if (!doc || typeof doc !== "object") continue;
 
       const hooks = (doc as { hooks?: unknown }).hooks;
-      entries.push(...extractHookEntries(hooks, source, absolute));
+      entries.push(...extractHookEntries(hooks, source, absolute, opts));
     } catch {
       // File doesn't exist or couldn't be read — skip silently.
     }
@@ -40,7 +48,8 @@ export async function scanClaudeHooks(
 export function extractHookEntries(
   hooks: unknown,
   source: HookSource,
-  sourcePath: string
+  sourcePath: string,
+  opts: ReadHookOptions = {}
 ): HookEntry[] {
   const out: HookEntry[] = [];
   if (!hooks || typeof hooks !== "object") return out;
@@ -53,7 +62,7 @@ export function extractHookEntries(
       const e = entry as { matcher?: unknown; hooks?: unknown };
 
       const matcher = typeof e.matcher === "string" ? e.matcher : undefined;
-      const commands = normalizeCommands(e.hooks);
+      const commands = normalizeCommands(e.hooks, opts);
       const handlers = normalizeHandlers(e.hooks);
       if (commands.length === 0 && handlers.length === 0) continue;
 
@@ -71,13 +80,16 @@ export function extractHookEntries(
   return out;
 }
 
-function normalizeCommands(value: unknown): HookCommand[] {
+function normalizeCommands(value: unknown, { allOptions }: ReadHookOptions): HookCommand[] {
   if (!Array.isArray(value)) return [];
   const out: HookCommand[] = [];
 
   for (const cmd of value) {
     if (!cmd || typeof cmd !== "object") continue;
-    const { type, command, timeout, ...options } = cmd as Record<string, unknown>;
+    const { type, command, timeout, ...rest } = cmd as Record<string, unknown>;
+    const options = allOptions
+      ? rest
+      : Object.fromEntries(Object.entries(rest).filter(([k]) => DISPLAY_OPTIONS.has(k)));
     if (type !== undefined && type !== "command") continue;
     if (typeof command !== "string" || command.length === 0) continue;
     out.push({
@@ -132,7 +144,12 @@ function summarizeHandler(h: Record<string, unknown>): string | undefined {
   }
 }
 
-/** Webhook URLs often carry a token in the query or the user part, so neither is kept. */
+/** Host only: a webhook's token is often in the path (Slack, Discord), not just the query or login. */
 function redactUrl(url: string): string {
-  return url.replace(/[?#][\s\S]*$/, "").replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, "$1");
+  try {
+    const { protocol, host, pathname } = new URL(url);
+    return host ? `${protocol}//${host}${pathname === "/" ? "" : "/…"}` : "(URL not shown)";
+  } catch {
+    return "(URL not shown)";
+  }
 }

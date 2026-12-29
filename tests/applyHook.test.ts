@@ -374,6 +374,19 @@ describe("applyHook — hook settings beyond command and timeout", () => {
     expect(await written()).toHaveLength(2);
   });
 
+  it("previews every setting it would write", async () => {
+    const r = await applyHook({
+      entry: withArgs(["a.mjs"], { env: { NODE_OPTIONS: "--require x" }, shell: "powershell" }),
+      sourceHooksDir: path.join(sourceProj, ".claude", "hooks"),
+      sourceRootForRejection: sourceProj,
+      targetProjectPath: targetProj,
+      conflict: "skip",
+      dryRun: true,
+    });
+    expect(r.diffPreview).toContain("--require x");
+    expect(r.diffPreview).toContain("powershell");
+  });
+
   it("refuses an absolute path into the source project inside args", async () => {
     const r = await apply(withArgs([path.join(sourceProj, "x.mjs")]));
     expect(r).toMatchObject({ ok: false, error: { code: "PROJECT_PATH_IN_SOURCE" } });

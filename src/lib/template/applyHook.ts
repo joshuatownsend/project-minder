@@ -13,7 +13,7 @@ import {
   fileExists,
   withFileLock,
 } from "./atomicFs";
-import { makeHookKey } from "./unitKey";
+import { hookKey, makeHookKey } from "./unitKey";
 import { commandText } from "../hooks/describeHook";
 import { PathSafetyError, assertContained, assertNotLink } from "./pathSafety";
 
@@ -58,13 +58,15 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
   const invocation = entry.commands[0];
   // Exec-form hooks keep their script path in `args`, so the path checks and
   // the script copy below have to look there as well as at `command`.
-  const rawArgs = invocation.options?.args;
   const fullInvocation = commandText(invocation);
-  const sameInvocation = (h: unknown) =>
-    typeof h === "object" &&
-    h !== null &&
-    (h as { command?: unknown }).command === invocation.command &&
-    JSON.stringify((h as { args?: unknown }).args ?? []) === JSON.stringify(rawArgs ?? []);
+  const targetKey = hookKey(entry);
+  const sameInvocation = (h: unknown) => {
+    const { command, ...rest } = (h ?? {}) as Record<string, unknown>;
+    return (
+      typeof command === "string" &&
+      makeHookKey(entry.event, entry.matcher, command, rest) === targetKey
+    );
+  };
 
   const targetSettingsPath = path.join(targetProjectPath, ".claude", "settings.json");
   const warnings: string[] = [];
@@ -133,7 +135,6 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
 
     const hooksObj = (doc.hooks as Record<string, unknown> | undefined) ?? {};
     const eventArr = ensureArray(hooksObj[entry.event]);
-    const targetKey = makeHookKey(entry.event, entry.matcher, invocation.command);
 
     let matcherGroup = eventArr.find(
       (g) =>
@@ -199,6 +200,8 @@ export async function applyHook(args: ApplyHookArgs): Promise<ApplyResult> {
         `event: ${entry.event}\n` +
         `matcher: ${entry.matcher ?? "(none)"}\n` +
         `invocation: ${fullInvocation}\n` +
+        // The object itself, so nothing is written that the preview didn't show.
+        `writes: ${JSON.stringify(newInvocation, null, 2)}\n` +
         (scriptCopies.length > 0
           ? `referenced scripts: ${scriptCopies.map((s) => path.basename(s.to)).join(", ")}\n`
           : "");
