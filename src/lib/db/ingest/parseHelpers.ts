@@ -62,12 +62,16 @@ export function truncateText(s: string | undefined | null, max: number): string 
  * after `start`. The byte-vs-char distinction matters because we can't
  * use `String.lastIndexOf("\n")` here — we need the BYTE position to
  * compute a correct cursor on multi-byte UTF-8 content.
+ *
+ * `end` (exclusive) stops the read there instead of at EOF.
  */
 export async function readTailToLastNewline(
   filePath: string,
-  start: number
+  start: number,
+  end?: number
 ): Promise<{ text: string; safeOffset: number }> {
-  const stream = createReadStream(filePath, { start });
+  // The stream's own `end` is inclusive.
+  const stream = createReadStream(filePath, end === undefined ? { start } : { start, end: end - 1 });
   const chunks: Buffer[] = [];
   for await (const chunk of stream) chunks.push(chunk as Buffer);
   const buf = Buffer.concat(chunks);

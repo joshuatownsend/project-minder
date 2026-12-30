@@ -580,6 +580,8 @@ interface ParsedSession {
 interface ReadOptions {
   /** Byte position to start reading from. 0 = full file. */
   fromOffset?: number;
+  /** Byte position to stop reading at (exclusive). Omitted = end of file. */
+  endOffset?: number;
   /** Turn index to assign to the first parsed turn. 0 for full parse. */
   startTurnIndex?: number;
   /** See {@link ReconcileOptions.shouldStop}. Checked after the read and every few MB of parsing. */
@@ -688,7 +690,7 @@ async function readJsonlSession(
   let safeOffset: number;
   const tRead = PROFILE ? performance.now() : 0;
   try {
-    const result = await readTailToLastNewline(filePath, fromOffset);
+    const result = await readTailToLastNewline(filePath, fromOffset, options.endOffset);
     raw = result.text;
     safeOffset = result.safeOffset;
   } catch {
@@ -3354,12 +3356,6 @@ export async function reconcileSessionFile(
   } catch {
     return empty;
   }
-  // A session previously ingested at <50 MB that has since grown past the
-  // limit will keep its stale row — we return 0 here without re-parsing or
-  // pruning. The file-parse path has the same behavior. P2a-2.3's byte_offset
-  // tail will let us amend the row incrementally and remove the cap.
-  if (size > MAX_SESSION_FILE_SIZE) return empty;
-
   const sessionId = path.basename(filePath, ".jsonl");
   // The row stores the CANONICAL dir name (worktree dirs collapse to their
   // parent project) — canonicalize before comparing or every worktree file
@@ -3381,6 +3377,34 @@ export async function reconcileSessionFile(
   // Checked under `force` too: a rebuild re-derives rows, it does not pick a different owner for an id.
   if (existing && (await isIdHeldByOtherFile(sessionId, existing.file_path, filePath))) return empty;
   const ownerSeen = existing?.file_path;
+  // A session indexed at <50 MB that has since grown past the limit keeps the
+  // row it has: nothing past the cap is read. The one thing it still needs is
+  // re-deriving after a `DERIVED_VERSION` bump, from the bytes it was indexed
+  // from, which are under the cap by construction. Skipping that too left the
+  // row stale for good, and one stale row holds `isRebuildInProgress` true:
+  // every aggregate then re-parsed the whole corpus on every request.
+  const oversized = size > MAX_SESSION_FILE_SIZE;
+  let indexedPrefix: { bytes: number; mtimeMs: number; size: number } | undefined;
+  if (oversized) {
+    const needsRederive =
+      existing !== undefined &&
+      existing.file_path === filePath &&
+      existing.byte_offset > 0 &&
+      existing.byte_offset <= MAX_SESSION_FILE_SIZE &&
+      (options.force || existing.derived_version < DERIVED_VERSION);
+    if (!needsRederive) {
+      return existing && isNewerDerivation(existing.derived_version)
+        ? { ...empty, skippedNewerDerivation: true }
+        : empty;
+    }
+    // Stamped with the OLD mtime and size, since that is the content the row
+    // describes; if the file shrinks back under the cap it re-parses in full.
+    indexedPrefix = {
+      bytes: existing!.byte_offset,
+      mtimeMs: existing!.file_mtime_ms,
+      size: existing!.file_size,
+    };
+  }
   if (options.force) existing = undefined;
   if (!options.force) {
     // Newer-derivation guard, checked BEFORE the unchanged-file gate below
@@ -3419,6 +3443,7 @@ export async function reconcileSessionFile(
   // project_slug and re-derives the rollup tuples under the right slug.
   const canTail =
     !options.force &&
+    !indexedPrefix &&
     existing !== undefined &&
     existing.file_path === filePath &&
     existing.project_dir_name === canonicalDirName &&
@@ -3476,9 +3501,13 @@ export async function reconcileSessionFile(
   }
 
   // Full replace path.
-  const fullResult = await readJsonlSession(filePath, projectDirName, mtimeMs, size, {
-    shouldStop: options.shouldStop,
-  });
+  const fullResult = await readJsonlSession(
+    filePath,
+    projectDirName,
+    indexedPrefix?.mtimeMs ?? mtimeMs,
+    indexedPrefix?.size ?? size,
+    { shouldStop: options.shouldStop, endOffset: indexedPrefix?.bytes }
+  );
   if (!fullResult || !fullResult.parsed) return empty;
   // Last chance before the write, which runs to the end once started (#683).
   await yieldThenThrowIfStopped(options.shouldStop);
