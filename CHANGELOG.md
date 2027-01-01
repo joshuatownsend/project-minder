@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-31
+
+*Fixes the hang in 1.17.0, where pages could stop loading after the upgrade because the session index never finished rebuilding. The session timeline also shows events such as scheduled tasks and model switches, and Minder understands Claude Code's newer hook events, hook types and agent settings.*
+
 ### Added
 
 - The session timeline shows session events between turns: scheduled tasks and `/loop` wakeups, a switch to another model after a refusal, a continuation in another session, and artifacts published to claude.ai. They are read from the transcript when a session is opened, so there is no re-index. `GET /api/sessions/[sessionId]` and the `get-session` MCP tool return them as `events`.
